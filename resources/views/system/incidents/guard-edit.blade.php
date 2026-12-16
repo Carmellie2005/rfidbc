@@ -18,7 +18,6 @@
         $statusLabel = str($incident->status)->replace('_', ' ')->title();
         $incidentImages = $incident->images;
         $removeImageIds = collect(old('remove_image_ids', []))->map(fn ($id) => (string) $id);
-        $selectedPriority = old('priority', $incident->priority === 'critical' ? 'high' : ($incident->priority ?? 'normal'));
     @endphp
 
     <div class="py-5 sm:py-8">
@@ -68,7 +67,7 @@
                     <div class="grid gap-4 sm:grid-cols-2">
                         <div>
                             <label for="category" class="block text-sm font-medium text-slate-700">Category</label>
-                            <select id="category" name="category" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-blue-500 focus:ring-blue-500" required>
+                            <select id="category" name="category" @change="$dispatch('incident-category', $event.target.value)" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-blue-500 focus:ring-blue-500" required>
                                 @foreach ($incidentCategories as $category)
                                     <option value="{{ $category }}" @selected(old('category', $incident->category) === $category)>{{ $category }}</option>
                                 @endforeach
@@ -76,16 +75,7 @@
                             <x-input-error :messages="$errors->get('category')" class="mt-2" />
                         </div>
 
-                        <div>
-                            <label for="priority" class="block text-sm font-medium text-slate-700">Priority</label>
-                            <select id="priority" name="priority" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-blue-500 focus:ring-blue-500" required>
-                                @foreach ($priorityOptions as $value => $label)
-                                    <option value="{{ $value }}" @selected($selectedPriority === $value)>{{ $label }}</option>
-                                @endforeach
-                            </select>
-                            <p class="mt-1 text-xs text-slate-500">Use priority to tell the supervisor how soon the report should be reviewed.</p>
-                            <x-input-error :messages="$errors->get('priority')" class="mt-2" />
-                        </div>
+                        @include('system.incidents.priority', ['field' => 'priority', 'initialCategory' => old('category', $incident->category), 'existingPriority' => $incident->priority])
 
                         <div class="sm:col-span-2">
                             <label for="description" class="block text-sm font-medium text-slate-700">Narrative of Incident</label>

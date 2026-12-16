@@ -9,6 +9,7 @@ use App\Models\IncidentReport;
 use App\Models\PatrolLog;
 use App\Support\PatrolChecklist;
 use App\Support\DutyRoster;
+use App\Support\IncidentDashboard;
 use App\Support\StorageMonitor;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -47,6 +48,7 @@ class DashboardController extends Controller
         ])->orderByDesc('valid_patrols_count')->take(6)->get();
 
         return view('dashboard', [
+            'incidentRevision' => IncidentDashboard::revision(),
             'stats' => [
                 'activeGuards' => $activeGuardProfiles->count(),
                 'activeCheckpoints' => $activeCheckpointCount,
@@ -62,10 +64,7 @@ class DashboardController extends Controller
                 ->latest('scanned_at')
                 ->paginate(6, ['*'], 'recent_patrol_page')
                 ->withQueryString(),
-            'recentIncidents' => IncidentReport::with(['securityGuard', 'checkpoint'])
-                ->latest('incident_at')
-                ->take(5)
-                ->get(),
+            'recentIncidents' => IncidentDashboard::recent(),
             'checkpointActivity' => $checkpointActivity,
             'storageMonitor' => $storageMonitor->summary(),
             'analytics' => [
@@ -77,11 +76,7 @@ class DashboardController extends Controller
                 ],
                 'incidentPriority' => [
                     'labels' => array_values(PatrolChecklist::incidentPriorityOptions()),
-                    'data' => [
-                        IncidentReport::where('priority', 'low')->count(),
-                        IncidentReport::where('priority', 'normal')->count(),
-                        IncidentReport::whereIn('priority', ['high', 'critical'])->count(),
-                    ],
+                    'data' => IncidentDashboard::priorityCounts(),
                 ],
                 'checkpointActivity' => [
                     'labels' => $checkpointActivity->pluck('code')->values(),

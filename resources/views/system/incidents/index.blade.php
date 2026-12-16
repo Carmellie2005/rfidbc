@@ -56,6 +56,12 @@
                 <div class="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-medium text-blue-800">{{ session('status') }}</div>
             @endif
 
+            @if (request()->filled('report'))
+                <div class="flex items-center justify-between rounded-md border border-blue-100 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-950">
+                    <span>Incident #{{ request()->integer('report') }}</span>
+                    <a class="text-blue-700 underline" href="{{ route('incidents.index') }}">View all reports</a>
+                </div>
+            @endif
             <form method="GET" action="{{ route('incidents.index') }}" class="grid gap-4 rounded-md border border-blue-100 bg-white p-4 shadow-sm md:grid-cols-4">
                 <div>
                     <label for="status" class="block text-xs font-semibold uppercase text-blue-800">Status</label>

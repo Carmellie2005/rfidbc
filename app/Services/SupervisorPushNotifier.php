@@ -6,6 +6,7 @@ use App\Models\IncidentReport;
 use App\Models\PatrolLog;
 use App\Models\PushSubscription;
 use App\Models\SosAlert;
+use App\Support\PatrolChecklist;
 use Illuminate\Support\Facades\Log;
 use Minishlink\WebPush\Subscription;
 use Minishlink\WebPush\WebPush;
@@ -29,15 +30,16 @@ class SupervisorPushNotifier
         $incidentReport->loadMissing(['securityGuard', 'checkpoint', 'patrolLog']);
 
         $category = $incidentReport->category ?: 'Incident';
-        $guard = $incidentReport->securityGuard?->name ?: 'a security guard';
+        $reporter = $incidentReport->securityGuard?->name ?: ($incidentReport->guard_id ? 'a guard' : 'a supervisor');
+        $priority = PatrolChecklist::priorityLabel($incidentReport->priority);
         $checkpoint = $incidentReport->checkpoint?->name
             ?: $incidentReport->location
             ?: 'a checkpoint';
 
         $this->sendToSupervisors([
-            'title' => 'New incident report',
-            'body' => "{$category} reported by {$guard} at {$checkpoint}.",
-            'url' => route('incidents.index', ['status' => $incidentReport->status]),
+            'title' => "{$priority} incident · {$category}",
+            'body' => "Reported by {$reporter} at {$checkpoint}. Open to review.",
+            'url' => route('incidents.index', ['report' => $incidentReport->id]),
             'tag' => 'incident-'.$incidentReport->id,
         ]);
     }

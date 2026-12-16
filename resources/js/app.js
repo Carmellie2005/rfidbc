@@ -2,6 +2,7 @@ import './bootstrap';
 
 import Alpine from 'alpinejs';
 import registerSos from './sos';
+import registerCriticalIncidents from './criticalIncidents';
 import patrolOffline from './patrolOffline';
 import { Chart, registerables } from 'chart.js';
 
@@ -848,8 +849,6 @@ Alpine.data('patrolScan', (config = {}) => ({
     imageCompressionBusy: false,
     imageCompressionMessage: '',
     checklistItems: config.checklistItems || [],
-    incidentDefaultPriorities: config.incidentDefaultPriorities || {},
-    incidentDefaultPriority: config.incidentDefaultPriority || 'normal',
     pendingScan: config.pendingScan || null,
     pendingScanUrl: config.pendingScanUrl,
     cancelScanUrl: config.cancelScanUrl,
@@ -1589,23 +1588,8 @@ Alpine.data('patrolScan', (config = {}) => ({
 
         if (this.$refs.incidentCategory) {
             this.$refs.incidentCategory.selectedIndex = 0;
+            this.$refs.incidentCategory.dispatchEvent(new Event('change', { bubbles: true }));
         }
-
-        if (this.$refs.incidentPriority) {
-            this.$refs.incidentPriority.value = this.incidentPriorityForCategory(this.$refs.incidentCategory?.value);
-        }
-    },
-
-    incidentPriorityForCategory(category) {
-        return this.incidentDefaultPriorities[category] || this.incidentDefaultPriority || 'normal';
-    },
-
-    syncIncidentPriorityFromCategory() {
-        if (! this.$refs.incidentPriority) {
-            return;
-        }
-
-        this.$refs.incidentPriority.value = this.incidentPriorityForCategory(this.$refs.incidentCategory?.value);
     },
 
     incidentSummary() {
@@ -2463,6 +2447,15 @@ Alpine.data('checkpointManagementPage', (config = {}) => ({
 Alpine.data('dashboardCharts', (analytics) => ({
     charts: [],
 
+    updatePriorities(counts) {
+        analytics.incidentPriority.data = counts;
+        const chart = Chart.getChart(this.$refs.incidentPriorityChart);
+        if (chart) {
+            chart.data.datasets[0].data = counts;
+            chart.update('none');
+        }
+    },
+
     render() {
         this.destroy();
 
@@ -2610,7 +2603,7 @@ Alpine.data('dashboardCharts', (analytics) => ({
                 datasets: [{
                     label: 'Incidents',
                     data: analytics.incidentPriority.data,
-                    backgroundColor: ['#60a5fa', '#2563eb', '#f59e0b', '#dc2626'],
+                    backgroundColor: ['#60a5fa', '#2563eb', '#dc2626'],
                     borderRadius: 6,
                 }],
             },
@@ -2822,4 +2815,5 @@ Alpine.data('webPushManager', (config = {}) => ({
 }));
 
 registerSos(Alpine, fetchJsonWithCsrf);
+registerCriticalIncidents(Alpine, fetchJsonWithCsrf);
 Alpine.start();

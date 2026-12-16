@@ -41,7 +41,7 @@ class StatusBadge
     {
         return match (self::key($priority)) {
             'low' => self::SKY,
-            'high', 'critical' => self::WARNING,
+            'high', 'critical' => self::DANGER,
             default => self::FALLBACK,
         };
     }

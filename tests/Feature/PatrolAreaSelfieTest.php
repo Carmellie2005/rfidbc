@@ -2,18 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Mail\IncidentReportSubmittedMail;
 use App\Models\Checkpoint;
 use App\Models\Guard;
 use App\Models\AuditLog;
 use App\Models\IncidentReport;
 use App\Models\PatrolLog;
 use App\Models\User;
+use App\Services\SupervisorPushNotifier;
 use App\Support\ImageCompressor;
 use App\Support\PatrolChecklist;
 use App\Support\PatrolSchedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -482,6 +485,11 @@ class PatrolAreaSelfieTest extends TestCase
     public function test_offline_incident_photos_are_verified_and_conflicting_submissions_are_rejected(): void
     {
         Storage::fake('public');
+        Mail::fake();
+        config(['mail.supervisor_alert_to' => 'alerts@example.com']);
+        $push = $this->mock(SupervisorPushNotifier::class);
+        $push->shouldReceive('sendIncidentSubmitted')->once();
+        $push->shouldNotReceive('sendPatrolSubmitted');
         [$user, , $log] = $this->pendingAreaSelfiePatrol();
         $photos = [UploadedFile::fake()->image('a.jpg'), UploadedFile::fake()->image('b.jpg')];
         $packet = $this->signedPatrol($user, $log, [
@@ -493,9 +501,50 @@ class PatrolAreaSelfieTest extends TestCase
         $this->post(route('patrol.offline.sync'), ['photos' => [UploadedFile::fake()->image('a.jpg', 20, 30), $photos[1]]] + $packet,
             ['Accept' => 'application/json'])->assertUnprocessable();
         $this->post(route('patrol.offline.sync'), $packet, ['Accept' => 'application/json'])->assertOk();
+        $this->post(route('patrol.offline.sync'), $packet, ['Accept' => 'application/json'])->assertOk();
+        Mail::assertSent(IncidentReportSubmittedMail::class, 1);
         $this->postJson(route('patrol.offline.sync'), $second)->assertConflict();
         $this->assertSame(2, $log->fresh()->incidentReport->images()->count());
         $this->assertDatabaseCount('incident_reports', 1);
+    }
+
+    public function test_low_incident_is_in_app_only_and_only_escalations_trigger_notifications(): void
+    {
+        Storage::fake('public');
+        Mail::fake();
+        config(['mail.supervisor_alert_to' => 'alerts@example.com']);
+        $supervisor = User::factory()->create(['role' => 'admin']);
+        [$user, , $log] = $this->pendingAreaSelfiePatrol();
+        $push = $this->mock(SupervisorPushNotifier::class);
+        $push->shouldNotReceive('sendPatrolSubmitted');
+        $push->shouldReceive('sendIncidentSubmitted')->once()->withArgs(fn ($incident) => $incident->severity === 'medium');
+        $push->shouldReceive('sendIncidentSubmitted')->once()->withArgs(fn ($incident) => $incident->severity === 'critical');
+
+        $this->actingAs($user)->post(route('patrol.store'), [
+            'patrol_log_id' => $log->id,
+            ...$this->areaSelfiePayload(),
+            ...$this->normalChecklistStatuses(),
+            'has_incident' => '1',
+            'incident_category' => 'Lost and Found',
+            'incident_description' => 'Found a bag.',
+            'incident_camera_images' => [UploadedFile::fake()->image('a.jpg'), UploadedFile::fake()->image('b.jpg')],
+        ])->assertSessionHasNoErrors();
+        $incident = $log->incidentReport()->firstOrFail();
+        $this->assertSame('low', $incident->severity);
+        $this->assertTrue(\App\Support\NotificationFeed::unreadItemsFor($supervisor)->contains('title', 'Lost and Found'));
+        Mail::assertNothingSent();
+
+        $edit = route('guard.incidents.update', $incident);
+        $this->patch($edit, ['category' => 'Facility Issue', 'priority' => 'low', 'description' => 'Damaged railing.'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('medium', $incident->fresh()->severity);
+        Mail::assertNothingSent();
+        $this->patch($edit, ['category' => 'Safety Hazard', 'priority' => 'low', 'description' => 'Railing collapsed.'])
+            ->assertSessionHasNoErrors();
+        $this->patch($edit, ['category' => 'Other', 'priority' => 'low', 'description' => 'Updated account of the same incident.'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('critical', $incident->fresh()->severity);
+        Mail::assertSent(IncidentReportSubmittedMail::class, 1);
     }
 
     public function test_signed_patrol_still_requires_a_valid_selfie_gps_and_checklist(): void

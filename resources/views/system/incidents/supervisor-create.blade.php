@@ -40,7 +40,7 @@
                     <div class="grid gap-5 sm:grid-cols-2">
                         <div>
                             <label for="category" class="block text-sm font-semibold text-slate-800">Incident category <span class="text-red-600">*</span></label>
-                            <select id="category" name="category" required class="mt-2 block h-11 w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
+                            <select id="category" name="category" @change="$dispatch('incident-category', $event.target.value)" required class="mt-2 block h-11 w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
                                 <option value="">Choose a category</option>
                                 @foreach ($incidentCategories as $category)
                                     <option value="{{ $category }}" @selected(old('category') === $category)>{{ $category }}</option>
@@ -51,17 +51,7 @@
                             @enderror
                         </div>
 
-                        <div>
-                            <label for="priority" class="block text-sm font-semibold text-slate-800">Priority <span class="text-red-600">*</span></label>
-                            <select id="priority" name="priority" required class="mt-2 block h-11 w-full rounded-md border-slate-300 text-sm shadow-sm focus:border-blue-500 focus:ring-blue-500">
-                                @foreach ($priorityOptions as $value => $label)
-                                    <option value="{{ $value }}" @selected(old('priority', 'normal') === $value)>{{ $label }}</option>
-                                @endforeach
-                            </select>
-                            @error('priority')
-                                <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
-                            @enderror
-                        </div>
+                        @include('system.incidents.priority', ['field' => 'priority', 'initialCategory' => old('category')])
 
                         <div>
                             <label for="location" class="block text-sm font-semibold text-slate-800">Location or area <span class="text-red-600">*</span></label>

@@ -35,34 +35,6 @@ class PatrolChecklist
         self::STATUS_NOT_APPLICABLE => 'Not Applicable',
     ];
 
-    public const INCIDENT_CATEGORIES = [
-        'Property Damage / Vandalism',
-        'Safety Hazard',
-        'Facility Issue',
-        'Equipment Issue',
-        'Obstruction / Blocked Area',
-        'Cleanliness / Sanitation Concern',
-        'Lost and Found',
-        'Other',
-    ];
-
-    public const INCIDENT_PRIORITY_OPTIONS = [
-        'low' => 'Low',
-        'normal' => 'Medium',
-        'high' => 'High',
-    ];
-
-    public const INCIDENT_DEFAULT_PRIORITIES = [
-        'Property Damage / Vandalism' => 'high',
-        'Safety Hazard' => 'high',
-        'Facility Issue' => 'normal',
-        'Equipment Issue' => 'normal',
-        'Obstruction / Blocked Area' => 'normal',
-        'Cleanliness / Sanitation Concern' => 'low',
-        'Lost and Found' => 'low',
-        'Other' => 'normal',
-    ];
-
     public static function items(): array
     {
         return self::ITEMS;
@@ -90,31 +62,27 @@ class PatrolChecklist
 
     public static function incidentCategories(): array
     {
-        return self::INCIDENT_CATEGORIES;
+        return array_keys(IncidentPriority::CATEGORIES);
     }
 
     public static function incidentPriorityOptions(): array
     {
-        return self::INCIDENT_PRIORITY_OPTIONS;
+        return IncidentPriority::options();
     }
 
     public static function incidentDefaultPriorities(): array
     {
-        return self::INCIDENT_DEFAULT_PRIORITIES;
+        return array_map(fn (IncidentPriority $priority) => $priority->value, IncidentPriority::CATEGORIES);
     }
 
     public static function defaultIncidentPriority(?string $category): string
     {
-        return self::INCIDENT_DEFAULT_PRIORITIES[$category ?? ''] ?? 'normal';
+        return IncidentPriority::classify($category ?? '')->value;
     }
 
     public static function priorityLabel(?string $priority): string
     {
-        return match ($priority) {
-            'low' => 'Low',
-            'high', 'critical' => 'High',
-            default => 'Medium',
-        };
+        return IncidentPriority::normalize($priority)->name;
     }
 
     public static function validationRules(): array

@@ -232,7 +232,8 @@
                         </div>
 
                         <div class="flex shrink-0 items-center gap-2 sm:gap-3">
-                            <div class="relative" x-data="{ open: false }" x-on:keydown.escape.window="open = false">
+                            <div class="relative" x-data="{ open: false, unread: @js($notificationCount) }"
+                                 x-on:incident-updates.window="unread = $event.detail.unread" x-on:keydown.escape.window="open = false">
                                 <div>
                                     <button
                                         type="button"
@@ -244,11 +245,8 @@
                                             <path d="M15 17H9m9-6a6 6 0 0 0-12 0c0 3-1 4.5-2 6h16c-1-1.5-2-3-2-6Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
                                             <path d="M10 20a2 2 0 0 0 4 0" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
                                         </svg>
-                                        @if ($notificationCount > 0)
-                                            <span class="absolute -right-1 -top-1 inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white ring-2 ring-white dark:ring-slate-900">
-                                                {{ $notificationCount > 99 ? '99+' : $notificationCount }}
-                                            </span>
-                                        @endif
+                                        <span x-show="unread" x-cloak x-text="unread > 99 ? '99+' : unread"
+                                              class="absolute -right-1 -top-1 inline-flex min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-[11px] font-bold leading-none text-white ring-2 ring-white dark:ring-slate-900"></span>
                                     </button>
                                 </div>
 
@@ -278,7 +276,8 @@
                                         <div class="flex items-start justify-between gap-3">
                                             <div>
                                                 <p class="text-sm font-semibold text-slate-900 dark:text-slate-100">Notifications</p>
-                                                <p class="text-xs text-slate-500 dark:text-slate-400">
+                                                <p class="text-xs text-slate-500 dark:text-slate-400"
+                                                   x-text="(unread > {{ $notificationPreviewLimit }} ? 'Latest {{ $notificationPreviewLimit }} of ' : '') + unread + (unread === 1 ? ' unread alert' : ' unread alerts')">
                                                     @if ($notificationCount > $notificationPreviewLimit)
                                                         Latest {{ $notificationPreviewLimit }} of {{ $notificationCount }} unread alerts
                                                     @else
@@ -287,14 +286,12 @@
                                                 </p>
                                             </div>
                                             <div class="flex items-center gap-2">
-                                                @if ($notificationCount > 0)
-                                                    <form method="POST" action="{{ route('notifications.read-all') }}">
-                                                        @csrf
-                                                        <button type="submit" class="inline-flex h-8 items-center justify-center rounded-md border border-blue-200 px-2.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:border-slate-700 dark:text-blue-200 dark:hover:bg-slate-800 dark:focus:ring-offset-slate-900">
-                                                            Mark all read
-                                                        </button>
-                                                    </form>
-                                                @endif
+                                                <form x-show="unread" method="POST" action="{{ route('notifications.read-all') }}">
+                                                    @csrf
+                                                    <button type="submit" class="inline-flex h-8 items-center justify-center rounded-md border border-blue-200 px-2.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:border-slate-700 dark:text-blue-200 dark:hover:bg-slate-800 dark:focus:ring-offset-slate-900">
+                                                        Mark all read
+                                                    </button>
+                                                </form>
                                                 <button type="button" class="inline-flex h-8 w-8 items-center justify-center rounded-md border border-blue-100 text-slate-700 transition hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800 dark:focus:ring-offset-slate-900 sm:hidden" x-on:click="open = false" aria-label="Close notifications">
                                                     <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                                                         <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
@@ -331,47 +328,8 @@
                                         </div>
                                     @endif
 
-                                    <div class="mobile-scroll-area min-h-0 flex-1 overflow-y-auto border-b border-blue-100 dark:border-slate-800">
-                                        @forelse ($notificationItems as $item)
-                                            <div class="border-b border-blue-50 last:border-b-0 dark:border-slate-800">
-                                                <div class="flex items-start gap-3 px-3 py-2.5 transition hover:bg-blue-50 dark:hover:bg-slate-800 sm:px-4 sm:py-3">
-                                                    <a href="{{ $item['href'] }}" class="min-w-0 flex-1 focus:outline-none">
-                                                        <p class="text-xs font-semibold uppercase tracking-wide text-blue-700 dark:text-blue-300">{{ $item['type'] }}</p>
-                                                        <p class="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100">{{ $item['title'] }}</p>
-                                                        <p class="mt-1 max-h-10 overflow-hidden text-xs leading-5 text-slate-500 dark:text-slate-400">{{ $item['body'] }}</p>
-                                                        @if ($item['time_label'] !== 'Not recorded')
-                                                            <p class="mt-2 text-xs font-medium text-slate-400">
-                                                                {{ $item['time_label'] }}
-                                                                @if ($item['relative_time'])
-                                                                    <span class="text-slate-300 dark:text-slate-600">|</span>
-                                                                    {{ $item['relative_time'] }}
-                                                                @endif
-                                                            </p>
-                                                        @endif
-                                                    </a>
-                                                    <div class="flex shrink-0 flex-col items-end gap-2">
-                                                        <span class="rounded-full bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-700 ring-1 ring-blue-200 dark:bg-blue-950 dark:text-blue-200 dark:ring-blue-800">
-                                                            {{ $item['badge'] }}
-                                                        </span>
-                                                        <form method="POST" action="{{ route('notifications.read') }}">
-                                                            @csrf
-                                                            <input type="hidden" name="type" value="{{ $item['read_type'] }}">
-                                                            <input type="hidden" name="id" value="{{ $item['read_id'] }}">
-                                                            <button type="submit" class="text-xs font-semibold text-slate-500 underline underline-offset-2 transition hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 dark:text-slate-400 dark:hover:text-blue-200 dark:focus:ring-offset-slate-900">
-                                                                Mark as read
-                                                            </button>
-                                                        </form>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        @empty
-                                            <div class="flex items-center justify-center px-4 py-8 text-center">
-                                                <div>
-                                                    <p class="text-sm font-semibold text-slate-800 dark:text-slate-100">No alerts right now</p>
-                                                    <p class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400">New incident reports and patrol alerts will appear here.</p>
-                                                </div>
-                                            </div>
-                                        @endforelse
+                                    <div data-incident-panel="notifications" class="mobile-scroll-area min-h-0 flex-1 overflow-y-auto border-b border-blue-100 dark:border-slate-800">
+                                        @include('partials.notification-items')
                                     </div>
 
                                     <div class="shrink-0 px-3 py-3 sm:px-4">
@@ -494,7 +452,7 @@
                 <div class="flex shrink-0 items-center justify-between gap-3 border-b border-blue-100 px-4 py-3 dark:border-slate-800">
                     <div class="min-w-0">
                         <h2 class="truncate text-base font-semibold text-blue-950 dark:text-blue-100">All Notifications</h2>
-                        <p class="text-xs text-slate-500 dark:text-slate-400">{{ $notificationCount }} unread {{ \Illuminate\Support\Str::plural('alert', $notificationCount) }}</p>
+                        <p class="text-xs text-slate-500 dark:text-slate-400" x-on:incident-updates.window="$el.textContent = $event.detail.unread + ($event.detail.unread === 1 ? ' unread alert' : ' unread alerts')">{{ $notificationCount }} unread {{ \Illuminate\Support\Str::plural('alert', $notificationCount) }}</p>
                     </div>
                     <div class="flex shrink-0 items-center gap-2">
                         <a href="{{ route('notifications.index') }}" class="hidden whitespace-nowrap text-xs font-semibold text-blue-700 hover:text-blue-900 dark:text-blue-200 dark:hover:text-blue-100 sm:inline-flex">

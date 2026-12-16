@@ -9,12 +9,13 @@ use App\Models\IncidentEvidence;
 use App\Models\IncidentReport;
 use App\Models\PatrolLog;
 use App\Models\SystemNotification;
+use App\Services\IncidentAlertRouter;
+use App\Services\OfflinePatrol;
+use App\Services\SupervisorPushNotifier;
 use App\Support\AuditLogger;
 use App\Support\ImageCompressor;
+use App\Support\IncidentPriority;
 use App\Support\PatrolChecklist;
-use App\Services\OfflinePatrol;
-use App\Services\SupervisorEmailNotifier;
-use App\Services\SupervisorPushNotifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -236,20 +237,20 @@ class GuardPatrolController extends Controller
             ->header('Cache-Control', 'private, no-store');
     }
 
-    public function sync(Request $request, SupervisorEmailNotifier $emailNotifier, SupervisorPushNotifier $pushNotifier): JsonResponse
+    public function sync(Request $request, IncidentAlertRouter $alerts, SupervisorPushNotifier $pushNotifier): JsonResponse
     {
         $this->activeGuard($request);
         $offline = OfflinePatrol::verify($request);
 
-        return $this->complete($offline->form, $emailNotifier, $pushNotifier, $offline);
+        return $this->complete($offline->form, $alerts, $pushNotifier, $offline);
     }
 
-    public function store(Request $request, SupervisorEmailNotifier $emailNotifier, SupervisorPushNotifier $pushNotifier): RedirectResponse
+    public function store(Request $request, IncidentAlertRouter $alerts, SupervisorPushNotifier $pushNotifier): RedirectResponse
     {
-        return $this->complete($request, $emailNotifier, $pushNotifier);
+        return $this->complete($request, $alerts, $pushNotifier);
     }
 
-    private function complete(Request $request, SupervisorEmailNotifier $emailNotifier, SupervisorPushNotifier $pushNotifier, ?OfflinePatrol $offline = null): RedirectResponse|JsonResponse
+    private function complete(Request $request, IncidentAlertRouter $alerts, SupervisorPushNotifier $pushNotifier, ?OfflinePatrol $offline = null): RedirectResponse|JsonResponse
     {
         $user = $request->user();
         $guard = $user?->guardProfile;
@@ -274,7 +275,7 @@ class GuardPatrolController extends Controller
             ...PatrolChecklist::validationRules(),
             'has_incident' => ['nullable', 'boolean'],
             'incident_category' => ['nullable', 'required_if:has_incident,1', 'string', 'max:100', Rule::in(PatrolChecklist::incidentCategories())],
-            'incident_priority' => ['nullable', 'required_if:has_incident,1', Rule::in(array_keys(PatrolChecklist::incidentPriorityOptions()))],
+            'incident_priority' => ['nullable', 'string', Rule::in(IncidentPriority::acceptedValues())],
             'incident_description' => ['nullable', 'required_if:has_incident,1', 'string', 'max:3000'],
             'incident_image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:12288'],
             'incident_camera_images' => ['nullable', 'array', 'max:3'],
@@ -292,7 +293,7 @@ class GuardPatrolController extends Controller
             'area_selfie_latitude.numeric' => 'The GPS location could not be read. Please take the photo again.',
             'area_selfie_longitude.numeric' => 'The GPS location could not be read. Please take the photo again.',
             'incident_category.required_if' => 'Please choose an incident category.',
-            'incident_priority.required_if' => 'Please choose the incident priority.',
+            'incident_priority.in' => 'Please choose a valid incident priority.',
             'incident_description.required_if' => 'Please describe what happened in the incident report.',
             'incident_camera_images.array' => 'Please attach at least two incident photos before submitting the incident report.',
             'incident_camera_images.max' => 'Please take up to 3 incident photos only.',
@@ -345,8 +346,7 @@ class GuardPatrolController extends Controller
                 'badge' => 'Incident',
             ]);
 
-            $emailNotifier->sendIncidentSubmitted($incidentReport);
-            $pushNotifier->sendIncidentSubmitted($incidentReport);
+            $alerts->dispatch($incidentReport);
         }
 
         SystemNotification::create([
@@ -358,7 +358,10 @@ class GuardPatrolController extends Controller
             'badge' => 'Patrol',
         ]);
 
-        $pushNotifier->sendPatrolSubmitted($patrolLog);
+        // A patrol with an incident gets only the channels selected by its severity.
+        if (! $incidentReport) {
+            $pushNotifier->sendPatrolSubmitted($patrolLog);
+        }
 
         return $offline
             ? $this->syncReceipt($patrolLog)
@@ -446,7 +449,7 @@ class GuardPatrolController extends Controller
         ]);
 
         if ($request->boolean('has_incident')) {
-            $incidentPriority = $data['incident_priority'] ?? PatrolChecklist::defaultIncidentPriority($data['incident_category'] ?? null);
+            $incidentPriority = IncidentPriority::classify($data['incident_category'], $data['incident_priority'] ?? null);
 
             $incidentReport = IncidentReport::create([
                 'patrol_log_id' => $patrolLog->id,
@@ -455,8 +458,7 @@ class GuardPatrolController extends Controller
                 'title' => $data['incident_category'],
                 'incident_type' => $data['incident_category'],
                 'category' => $data['incident_category'],
-                'priority' => $incidentPriority,
-                'severity' => $this->severityFromPriority($incidentPriority),
+                ...$incidentPriority->attributes(),
                 'location' => $checkpoint?->location,
                 'incident_at' => $submittedAt,
                 'occurred_at' => $submittedAt,
@@ -796,14 +798,4 @@ class GuardPatrolController extends Controller
             'contents' => $contents,
         ];
     }
-
-    private function severityFromPriority(string $priority): string
-    {
-        return match ($priority) {
-            'high' => 'high',
-            'low' => 'low',
-            default => 'medium',
-        };
-    }
-
 }

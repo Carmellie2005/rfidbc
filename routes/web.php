@@ -96,6 +96,8 @@ Route::middleware(['auth', 'active.guard'])->group(function () {
         Route::resource('guards', GuardController::class)->except(['show']);
         Route::resource('checkpoints', CheckpointController::class)->except(['show']);
         Route::get('/incidents/create', [IncidentReportController::class, 'createForSupervisor'])->name('incidents.create');
+        Route::get('/incidents/critical', [IncidentReportController::class, 'critical'])->name('incidents.critical');
+        Route::patch('/incidents/{incidentReport}/acknowledge', [IncidentReportController::class, 'acknowledge'])->name('incidents.acknowledge');
         Route::post('/incidents', [IncidentReportController::class, 'storeForSupervisor'])->name('incidents.store');
         Route::get('/incidents/export', [IncidentReportController::class, 'exportMonthly'])->name('incidents.export');
         Route::get('/incidents', [IncidentReportController::class, 'index'])->name('incidents.index');

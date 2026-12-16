@@ -6,19 +6,24 @@ use App\Http\Controllers\Controller;
 use App\Models\Checkpoint;
 use App\Models\IncidentReport;
 use App\Models\IncidentReportImage;
+use App\Models\SystemNotification;
+use App\Services\IncidentAlertRouter;
 use App\Support\AuditLogger;
 use App\Support\ImageCompressor;
+use App\Support\IncidentDashboard;
+use App\Support\IncidentPriority;
 use App\Support\MonthlyRecordExport;
 use App\Support\PatrolChecklist;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
@@ -30,10 +35,14 @@ class IncidentReportController extends Controller
     public function index(Request $request): View
     {
         $incidents = IncidentReport::with(['securityGuard', 'checkpoint', 'patrolLog', 'images'])
+            ->when($request->filled('report'), fn ($query) => $query->whereKey($request->integer('report')))
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->status))
-            ->when($request->filled('priority'), fn ($query) => $request->priority === 'high'
-                ? $query->whereIn('priority', ['high', 'critical'])
-                : $query->where('priority', $request->priority))
+            ->when($request->filled('priority'), fn ($query) => $query->whereIn('priority', match ($request->priority) {
+                'high', 'critical' => ['high', 'critical'],
+                'normal', 'medium' => ['normal', 'medium'],
+                'low' => ['low'],
+                default => [],
+            }))
             ->when($request->input('source') === 'supervisor', fn ($query) => $query
                 ->whereNull('guard_id')
                 ->whereNull('patrol_log_id'))
@@ -48,21 +57,74 @@ class IncidentReportController extends Controller
         ]);
     }
 
+    public function critical(Request $request): JsonResponse
+    {
+        // Read the existing incident queue only. Opening the dashboard never marks a report read.
+        $pending = IncidentReport::query()
+            ->where('status', 'submitted')
+            ->whereIn('priority', [IncidentPriority::Critical->value, 'critical'])
+            ->with(['securityGuard:id,name', 'checkpoint:id,name'])
+            ->latest('updated_at')->latest('id')
+            ->paginate(1, ['id', 'category', 'location', 'guard_id', 'checkpoint_id', 'reported_at'], 'page', 1);
+        $incident = $pending->first();
+
+        return response()->json([
+            'count' => $pending->total(),
+            ...($request->filled('revision') ? [
+                'updates' => IncidentDashboard::updates($request->user(), (string) $request->string('revision')),
+            ] : []),
+            'incident' => $incident ? [
+                'id' => $incident->id,
+                'category' => $incident->category,
+                'location' => $incident->location ?: $incident->checkpoint?->name ?: 'Location unrecorded',
+                'reporter' => $incident->securityGuard?->name ?: ($incident->guard_id ? 'Guard' : 'Security supervisor'),
+                'reported_at' => $incident->reported_at?->timezone('Asia/Manila')->format('M j, g:i A'),
+                'url' => route('incidents.index', ['report' => $incident->id], false),
+                'acknowledge' => route('incidents.acknowledge', $incident, false),
+            ] : null,
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function acknowledge(IncidentReport $incidentReport): JsonResponse
+    {
+        DB::transaction(function () use ($incidentReport) {
+            $report = IncidentReport::lockForUpdate()->findOrFail($incidentReport->id);
+            abort_unless(IncidentPriority::normalize($report->priority) === IncidentPriority::Critical, 409);
+            if ($report->status !== 'submitted') {
+                return;
+            }
+
+            $report->update(['status' => 'under_review']);
+            AuditLogger::record('incident_acknowledged', 'Supervisor acknowledged a critical incident.', $report);
+            if ($guardAccount = $report->securityGuard?->user_id) {
+                SystemNotification::create([
+                    'user_id' => $guardAccount,
+                    'type' => 'Incident',
+                    'title' => 'Supervisor acknowledged your incident',
+                    'body' => 'Your '.$report->category.' report is now under review.',
+                    'href' => route('patrol-logs.index'),
+                    'badge' => 'Under review',
+                ]);
+            }
+        });
+
+        return response()->json(['message' => 'Incident acknowledged.']);
+    }
+
     public function createForSupervisor(): View
     {
         return view('system.incidents.supervisor-create', [
             'incidentCategories' => PatrolChecklist::incidentCategories(),
-            'priorityOptions' => PatrolChecklist::incidentPriorityOptions(),
             'checkpoints' => Checkpoint::query()->orderBy('name')->get(),
             'defaultIncidentAt' => now(config('app.timezone'))->format('Y-m-d\\TH:i'),
         ]);
     }
 
-    public function storeForSupervisor(Request $request): RedirectResponse
+    public function storeForSupervisor(Request $request, IncidentAlertRouter $alerts): RedirectResponse
     {
         $data = $request->validate([
             'category' => ['required', 'string', 'max:100', Rule::in(PatrolChecklist::incidentCategories())],
-            'priority' => ['required', Rule::in(array_keys(PatrolChecklist::incidentPriorityOptions()))],
+            'priority' => ['nullable', 'string', Rule::in(IncidentPriority::acceptedValues())],
             'location' => ['required', 'string', 'max:255'],
             'checkpoint_id' => ['nullable', 'integer', 'exists:checkpoints,id'],
             'incident_at' => ['required', 'date_format:Y-m-d\\TH:i'],
@@ -71,7 +133,6 @@ class IncidentReportController extends Controller
             'incident_camera_images.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:12288'],
         ], [
             'category.required' => 'Please choose an incident category.',
-            'priority.required' => 'Please choose the incident priority.',
             'location.required' => 'Please enter where the issue was found.',
             'incident_at.required' => 'Please enter when the issue was observed.',
             'incident_at.date_format' => 'Please enter a valid date and time.',
@@ -111,8 +172,7 @@ class IncidentReportController extends Controller
                 'title' => $data['category'],
                 'incident_type' => $data['category'],
                 'category' => $data['category'],
-                'priority' => $data['priority'],
-                'severity' => $this->severityFromPriority($data['priority']),
+                ...IncidentPriority::classify($data['category'], $data['priority'] ?? null)->attributes(),
                 'location' => $data['location'],
                 'incident_at' => $incidentAt,
                 'occurred_at' => $incidentAt,
@@ -141,6 +201,8 @@ class IncidentReportController extends Controller
             'priority' => $incidentReport->priority,
             'image_count' => $incidentReport->images()->count(),
         ]);
+
+        $alerts->dispatch($incidentReport);
 
         return redirect()
             ->route('incidents.index')
@@ -298,11 +360,10 @@ class IncidentReportController extends Controller
         return view('system.incidents.guard-edit', [
             'incident' => $incidentReport,
             'incidentCategories' => PatrolChecklist::incidentCategories(),
-            'priorityOptions' => PatrolChecklist::incidentPriorityOptions(),
         ]);
     }
 
-    public function updateForGuard(Request $request, IncidentReport $incidentReport): RedirectResponse
+    public function updateForGuard(Request $request, IncidentReport $incidentReport, IncidentAlertRouter $alerts): RedirectResponse
     {
         $this->ensureGuardCanEditIncident($request, $incidentReport);
 
@@ -310,7 +371,7 @@ class IncidentReportController extends Controller
 
         $data = $request->validate([
             'category' => ['required', 'string', 'max:100', Rule::in(PatrolChecklist::incidentCategories())],
-            'priority' => ['required', Rule::in(array_keys(PatrolChecklist::incidentPriorityOptions()))],
+            'priority' => ['nullable', 'string', Rule::in(IncidentPriority::acceptedValues())],
             'description' => ['required', 'string', 'max:3000'],
             'remove_image_ids' => ['nullable', 'array'],
             'remove_image_ids.*' => ['integer'],
@@ -318,7 +379,6 @@ class IncidentReportController extends Controller
             'incident_camera_images.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:12288'],
         ], [
             'category.required' => 'Please choose an incident category.',
-            'priority.required' => 'Please choose the incident priority.',
             'description.required' => 'Please describe what happened in the incident report.',
             'incident_camera_images.array' => 'Please take a valid incident photo.',
             'incident_camera_images.max' => 'Please keep up to 3 incident photos only.',
@@ -351,15 +411,17 @@ class IncidentReportController extends Controller
                 ->withErrors(['incident_camera_images' => 'Keep up to 3 incident photos only. Remove an existing image before taking another.']);
         }
 
-        $before = $incidentReport->only(['category', 'priority', 'severity', 'description', 'image_path']);
-
-        DB::transaction(function () use ($data, $incidentReport, $imagesToRemove, $newImageFiles, $remainingImageCount): void {
+        [$incidentReport, $before, $escalated] = DB::transaction(function () use ($request, $data, $incidentReport, $imagesToRemove, $newImageFiles, $remainingImageCount): array {
+            $incidentReport = IncidentReport::lockForUpdate()->findOrFail($incidentReport->id);
+            $this->ensureGuardCanEditIncident($request, $incidentReport);
+            $before = $incidentReport->only(['category', 'priority', 'severity', 'description', 'image_path']);
+            $priority = IncidentPriority::classify($data['category'], $data['priority'] ?? null, $incidentReport->priority);
+            $escalated = $priority !== IncidentPriority::normalize($incidentReport->priority);
             $incidentReport->update([
                 'title' => $data['category'],
                 'incident_type' => $data['category'],
                 'category' => $data['category'],
-                'priority' => $data['priority'],
-                'severity' => $this->severityFromPriority($data['priority']),
+                ...$priority->attributes(),
                 'description' => $data['description'],
             ]);
 
@@ -378,9 +440,17 @@ class IncidentReportController extends Controller
             $incidentReport->update([
                 'image_path' => $firstImagePath ?: $incidentReport->image_path,
             ]);
+
+            if ($escalated) {
+                $incidentReport->notificationReads()->delete();
+            }
+
+            return [$incidentReport, $before, $escalated];
         });
 
-        $incidentReport->refresh();
+        if ($escalated) {
+            $alerts->dispatch($incidentReport);
+        }
 
         AuditLogger::record('incident_guard_updated', 'Incident report updated by reporting guard before supervisor review.', $incidentReport, [
             'before' => $before,
@@ -551,15 +621,6 @@ class IncidentReportController extends Controller
             ->each(fn (IncidentReportImage $image, int $index) => $image->update([
                 'sort_order' => $index + 1,
             ]));
-    }
-
-    private function severityFromPriority(string $priority): string
-    {
-        return match ($priority) {
-            'high' => 'high',
-            'low' => 'low',
-            default => 'medium',
-        };
     }
 
     private function imageDataUris(IncidentReport $incidentReport): array

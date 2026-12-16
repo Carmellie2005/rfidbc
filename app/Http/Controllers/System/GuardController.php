@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Rules\UsernameOrEmail;
 use App\Support\AuditLogger;
 use App\Support\DutyRoster;
+use App\Support\PatrolChecklist;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -125,7 +126,7 @@ class GuardController extends Controller
                 'title' => $incident->title,
                 'type' => $incident->incident_type ?? $incident->category,
                 'priority' => $incident->priority ?? $incident->severity,
-                'priority_label' => $this->labelFor($incident->priority ?? $incident->severity),
+                'priority_label' => PatrolChecklist::priorityLabel($incident->priority ?? $incident->severity),
                 'status' => $incident->status,
                 'status_label' => $this->labelFor($incident->status),
                 'checkpoint' => $incident->checkpoint?->name ?? 'Unknown checkpoint',

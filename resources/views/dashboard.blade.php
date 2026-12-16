@@ -1,13 +1,6 @@
 <x-app-layout>
     <x-slot name="header">
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-                <h2 class="text-xl font-semibold leading-tight text-blue-950">
-                    Welcome, {{ auth()->user()->name }}
-                </h2>
-                <p class="mt-1 text-sm text-blue-600">RFID patrol monitoring, checklist proof, and incident reporting</p>
-            </div>
-        </div>
+        @include('system.incidents.critical-alert')
     </x-slot>
 
     @php
@@ -97,7 +90,11 @@
                                 <span class="h-2.5 w-2.5 shrink-0 rounded-full {{ $card['dotClass'] }}" aria-hidden="true"></span>
                             </div>
                             <div>
-                                <p class="text-2xl font-semibold leading-none sm:text-3xl {{ $card['valueClass'] }}">{{ $card['value'] }}</p>
+                                <p class="text-2xl font-semibold leading-none sm:text-3xl {{ $card['valueClass'] }}"
+                                   @if (in_array($card['icon'], ['incidents', 'patrols']))
+                                       x-on:incident-updates.window="$el.textContent = $event.detail.{{ $card['icon'] }}"
+                                   @endif
+                                >{{ $card['value'] }}</p>
                                 <p class="mt-2 truncate whitespace-nowrap text-[0.7rem] font-semibold uppercase tracking-wide sm:text-xs {{ $card['labelClass'] }}">{{ $card['label'] }}</p>
                             </div>
                         </div>
@@ -172,6 +169,7 @@
 
             <section
                 x-data="dashboardCharts(@js($analytics))"
+                x-on:incident-updates.window="updatePriorities($event.detail.priorities)"
                 x-init="render()"
                 x-on:theme-changed.window="render()"
                 x-on:resize.window.debounce.300ms="render()"
@@ -406,71 +404,8 @@
                     <a href="{{ route('incidents.index') }}" class="text-sm font-medium text-blue-700 hover:text-blue-900">Review</a>
                 </div>
 
-                <div class="grid gap-3 p-3 lg:hidden">
-                    @forelse ($recentIncidents as $incident)
-                        @php
-                            $incidentTime = $incident->incident_at?->timezone(config('app.timezone'));
-                        @endphp
-                        <article class="min-w-0 rounded-md border border-blue-100 p-3">
-                            <div class="flex items-start justify-between gap-3">
-                                <div class="min-w-0">
-                                    <p class="truncate text-sm font-semibold text-blue-950">{{ $incident->category }}</p>
-                                    <p class="mt-1 truncate text-xs text-slate-500">{{ $incident->checkpoint?->name ?? 'Unassigned' }}</p>
-                                </div>
-                                <span class="shrink-0 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold ring-1 {{ \App\Support\StatusBadge::incidentStatus($incident->status) }}">
-                                    {{ str($incident->status)->replace('_', ' ')->title() }}
-                                </span>
-                            </div>
-                            <div class="mt-3 flex flex-wrap gap-2">
-                                <span class="inline-flex whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold ring-1 {{ \App\Support\StatusBadge::priority($incident->priority) }}">
-                                    {{ \App\Support\PatrolChecklist::priorityLabel($incident->priority) }}
-                                </span>
-                                <span class="text-xs text-slate-500">{{ $incidentTime?->format('M d, Y h:i A') ?? 'Not recorded' }}</span>
-                            </div>
-                        </article>
-                    @empty
-                        <div class="rounded-md border border-blue-100 px-5 py-8 text-center text-slate-500">No incidents submitted.</div>
-                    @endforelse
-                </div>
-
-                <div class="hidden overflow-x-auto lg:block">
-                    <table class="w-full min-w-[56rem] divide-y divide-blue-100 text-sm">
-                        <thead class="bg-blue-50/70 text-left text-xs font-extrabold uppercase text-blue-800">
-                            <tr>
-                                <th class="whitespace-nowrap px-5 py-3">Category</th>
-                                <th class="whitespace-nowrap px-5 py-3">Location</th>
-                                <th class="whitespace-nowrap px-5 py-3">Priority</th>
-                                <th class="whitespace-nowrap px-5 py-3">Status</th>
-                                <th class="whitespace-nowrap px-5 py-3">Reported</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-blue-50">
-                            @forelse ($recentIncidents as $incident)
-                                @php
-                                    $incidentTime = $incident->incident_at?->timezone(config('app.timezone'));
-                                @endphp
-                                <tr>
-                                    <td class="px-5 py-4 font-medium text-slate-900">{{ $incident->category }}</td>
-                                    <td class="px-5 py-4 text-slate-600">{{ $incident->checkpoint?->name ?? 'Unassigned' }}</td>
-                                    <td class="px-5 py-4">
-                                        <span class="inline-flex whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold ring-1 {{ \App\Support\StatusBadge::priority($incident->priority) }}">
-                                            {{ \App\Support\PatrolChecklist::priorityLabel($incident->priority) }}
-                                        </span>
-                                    </td>
-                                    <td class="px-5 py-4">
-                                        <span class="inline-flex whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-semibold ring-1 {{ \App\Support\StatusBadge::incidentStatus($incident->status) }}">
-                                            {{ str($incident->status)->replace('_', ' ')->title() }}
-                                        </span>
-                                    </td>
-                                    <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $incidentTime?->format('M d, Y h:i A') ?? 'Not recorded' }}</td>
-                                </tr>
-                            @empty
-                                <tr>
-                                    <td colspan="5" class="px-5 py-8 text-center text-slate-500">No incidents submitted.</td>
-                                </tr>
-                            @endforelse
-                        </tbody>
-                    </table>
+                <div data-incident-panel="recent">
+                    @include('system.incidents.recent')
                 </div>
             </section>
         </div>

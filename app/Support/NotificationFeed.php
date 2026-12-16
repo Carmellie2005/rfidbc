@@ -200,7 +200,7 @@ class NotificationFeed
             'sort_timestamp' => $time?->timestamp ?? 0,
             'badge' => PatrolChecklist::priorityLabel($incident->priority),
             'href' => $user->role === 'admin'
-                ? route('incidents.index', ['status' => $incident->status])
+                ? route('incidents.index', ['report' => $incident->id])
                 : route('patrol-logs.index', ['date' => $incident->incident_at?->toDateString()]),
             'is_read' => (bool) $readAt,
             'read_at_label' => static::timeLabel($readAt),
