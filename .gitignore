@@ -20,3 +20,4 @@ yarn-error.log
 /.tmp
 hardware/**/.pio
 hardware/**/include/secrets.h
+hardware/**/device_token.h

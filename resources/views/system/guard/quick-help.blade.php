@@ -27,6 +27,13 @@
                 </div>
             </section>
 
+            <section class="rounded-lg border border-red-200 bg-red-50 p-4 text-sm leading-6 text-red-950 dark:border-red-800 dark:bg-red-950 dark:text-red-100">
+                <h3 class="font-bold">Emergency SOS</h3>
+                <p x-show="language === 'english'">Hold SOS for 2 seconds to request help. Release early to cancel. You can send an alert without scanning or sharing your location. Check for supervisor acknowledgment. If you need immediate help or cannot connect, use your phone or radio.</p>
+                <p x-show="language === 'tagalog'" x-cloak>Pindutin nang 2 segundo ang SOS para humingi ng tulong. Bitawan nang maaga para kanselahin. Puwede kahit walang scan o lokasyon. Tingnan kung kinilala na ng supervisor ang alerto. Kung kailangan agad ng tulong o walang koneksyon, gumamit ng telepono o radyo.</p>
+                <p x-show="language === 'bisaya'" x-cloak>Pislita ang SOS sulod sa 2 ka segundo aron mangayo og tabang. Buhii og sayo aron makanselar. Puwede bisan walay scan o lokasyon. Tan-awa kon nakadawat na ba ang supervisor sa alerto. Kon kinahanglan dayon og tabang o walay koneksyon, gamita ang telepono o radyo.</p>
+            </section>
+
             <section x-show="language === 'english'" x-cloak class="grid gap-4 md:grid-cols-2" role="tabpanel" aria-label="English quick help">
                 <article class="rounded-md border border-blue-100 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900">
                     <h3 class="text-base font-bold text-blue-950 dark:text-white">1. Start a patrol</h3>

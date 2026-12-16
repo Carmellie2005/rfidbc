@@ -1,4 +1,4 @@
-const CACHE_NAME = 'slsubcpatrol-v24';
+const CACHE_NAME = 'slsubcpatrol-v25';
 const OFFLINE_URL = '/offline.html';
 const CORE_ASSETS = [
     OFFLINE_URL,

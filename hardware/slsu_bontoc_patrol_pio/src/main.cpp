@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <esp_arduino_version.h>
 #include <HTTPClient.h>
 #include <SPI.h>
 #include <MFRC522.h>
@@ -145,6 +146,27 @@ void failedBeep() {
 
 void unknownRfidBeep() {
   beep(4, 70, 90);
+}
+
+bool beginDeviceRequest(HTTPClient& http, WiFiClientSecure& client, const String& url) {
+  if (!url.startsWith("https://") || !strlen(DEVICE_API_TOKEN)) {
+    return false;
+  }
+
+  extern const uint8_t caBundleStart[] asm("_binary_x509_crt_bundle_start");
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  extern const uint8_t caBundleEnd[] asm("_binary_x509_crt_bundle_end");
+  client.setCACertBundle(caBundleStart, caBundleEnd - caBundleStart);
+#else
+  client.setCACertBundle(caBundleStart);
+#endif
+  if (!http.begin(client, url)) {
+    return false;
+  }
+
+  http.addHeader("Authorization", String("Bearer ") + DEVICE_API_TOKEN);
+  http.addHeader("Accept", "application/json");
+  return true;
 }
 
 String apiUrl() {
@@ -329,19 +351,15 @@ void sendHeartbeatToServer() {
   Serial.println(url);
 
   WiFiClientSecure client;
-  client.setInsecure();
-
   HTTPClient http;
 
-  if (! http.begin(client, url)) {
-    Serial.println("Invalid heartbeat URL.");
+  if (!beginDeviceRequest(http, client, url)) {
+    Serial.println("Check the HTTPS heartbeat URL and device token.");
     return;
   }
 
   http.setTimeout(HEARTBEAT_TIMEOUT_MS);
-  http.addHeader("Accept", "application/json");
   http.addHeader("User-Agent", "SLSU-Bontoc-Patrol-ESP32-Heartbeat/1.0");
-  http.addHeader("Authorization", String("Bearer ") + DEVICE_API_TOKEN);
 
   int httpCode = http.GET();
   String response = http.getString();
@@ -483,23 +501,19 @@ void sendUidToServer(String rfidUid) {
   lcdMessage(DEVICE_MODE == MODE_ENROLLMENT ? "Sending UID" : "Sending Scan", rfidUid);
 
   WiFiClientSecure client;
-  client.setInsecure();
-
   HTTPClient http;
 
-  if (! http.begin(client, url)) {
-    Serial.println("Invalid API URL.");
+  if (!beginDeviceRequest(http, client, url)) {
+    Serial.println("Check the HTTPS API URL and device token.");
     failedBeep();
-    lcdMessage("Invalid URL", "Check API");
+    lcdMessage("API setup", "Check URL/token");
     finishScanScreen();
     return;
   }
 
   http.setTimeout(HTTP_TIMEOUT_MS);
   http.addHeader("Content-Type", "application/json");
-  http.addHeader("Accept", "application/json");
   http.addHeader("User-Agent", "SLSU-Bontoc-Patrol-ESP32/1.0");
-  http.addHeader("Authorization", String("Bearer ") + DEVICE_API_TOKEN);
 
   StaticJsonDocument<256> payload;
   payload["rfid_uid"] = rfidUid;

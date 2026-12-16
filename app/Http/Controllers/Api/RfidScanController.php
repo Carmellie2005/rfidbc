@@ -30,16 +30,12 @@ class RfidScanController extends Controller
 
         $data = $request->validate([
             'rfid_uid' => ['required', 'string', 'max:100'],
-            'checkpoint_code' => ['nullable', 'string', 'max:100'],
-            'device_uid' => ['nullable', 'string', 'max:100'],
+            'device_uid' => ['required', 'string', 'max:100'],
             'scanned_at' => ['nullable', 'date'],
         ]);
 
         $rfidUid = strtoupper(trim($data['rfid_uid']));
-        $checkpointToken = strtoupper(trim($data['checkpoint_code'] ?? ''));
-        $checkpointToken = $checkpointToken !== ''
-            ? $checkpointToken
-            : strtoupper(trim($data['device_uid'] ?? ''));
+        $checkpointToken = $data['device_uid'];
         $scannedAt = filled($data['scanned_at'] ?? null)
             ? Carbon::parse($data['scanned_at'])->timezone(config('app.timezone'))
             : now(config('app.timezone'));
@@ -47,9 +43,7 @@ class RfidScanController extends Controller
         $matchedGuard = Guard::with('user')->where('rfid_uid', $rfidUid)->first();
         $guard = $matchedGuard?->status === 'active' ? $matchedGuard : null;
 
-        $matchedCheckpoint = Checkpoint::where(function ($query) use ($checkpointToken) {
-            $query->where('code', $checkpointToken)->orWhere('device_uid', $checkpointToken);
-        })->first();
+        $matchedCheckpoint = $request->attributes->get('rfid_checkpoint');
         $checkpoint = $matchedCheckpoint?->status === 'active' ? $matchedCheckpoint : null;
 
         $requiresPasswordChange = (bool) $guard?->user?->must_change_password;
@@ -143,19 +137,9 @@ class RfidScanController extends Controller
         $payload = [];
 
         $rfidUid = $this->firstFilled($request, ['rfid_uid', 'uid', 'card_uid', 'card', 'rfid']);
-        $checkpointCode = $this->firstFilled($request, ['checkpoint_code', 'checkpoint', 'checkpoint_uid', 'code']);
-        $deviceUid = $this->firstFilled($request, ['device_uid', 'device', 'reader_uid', 'reader']);
 
         if ($rfidUid !== null) {
             $payload['rfid_uid'] = $rfidUid;
-        }
-
-        if ($checkpointCode !== null) {
-            $payload['checkpoint_code'] = $checkpointCode;
-        }
-
-        if ($deviceUid !== null) {
-            $payload['device_uid'] = $deviceUid;
         }
 
         return $payload;

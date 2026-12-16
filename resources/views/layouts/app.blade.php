@@ -172,6 +172,10 @@
 
             @include('layouts.navigation')
 
+            @if ($isGuard && $user->guardProfile?->status === 'active')
+                @include('system.sos.guard')
+            @endif
+
             <div
                 class="app-content-shell flex min-h-0 flex-col lg:h-full lg:pl-72"
                 :class="sidebarCollapsed ? 'lg:!pl-16' : 'lg:!pl-72'"
@@ -430,6 +434,19 @@
                     </div>
                 </header>
 
+                @if ($isSupervisor && ! request()->routeIs('sos.index'))
+                    <div x-data="sosMonitor(@js(route('sos.active', ['summary' => 1], false)))"
+                         x-on:visibilitychange.document="!document.hidden && refresh()" x-on:online.window="refresh()"
+                         class="sticky top-16 z-20 shrink-0 print:hidden" role="alert">
+                        <a x-cloak x-show="count || stale" href="{{ route('sos.index') }}"
+                           class="flex items-center justify-center gap-3 px-4 py-2.5 text-center text-sm font-semibold text-white"
+                           :class="count ? 'bg-red-700' : 'bg-amber-800'">
+                            <span x-text="stale ? 'SOS updates interrupted' : count + (count === 1 ? ' active SOS alert' : ' active SOS alerts')"></span>
+                            <span class="underline underline-offset-2">Review SOS</span>
+                        </a>
+                    </div>
+                @endif
+
                 <!-- Page Heading -->
                 @if (isset($header))
                     <header class="shrink-0 border-b border-blue-100 bg-white dark:border-slate-800 dark:bg-slate-900">
@@ -442,6 +459,9 @@
                 <!-- Page Content -->
                 <main class="app-scroll-main mobile-scroll-area system-page-transition min-w-0 flex-1">
                     {{ $slot }}
+                    @if ($isGuard)
+                        <div class="h-20 print:hidden" aria-hidden="true"></div>
+                    @endif
                 </main>
             </div>
 

@@ -17,6 +17,7 @@ use App\Http\Controllers\System\ReaderStatusController;
 use App\Http\Controllers\System\ReportController;
 use App\Http\Controllers\System\RfidEnrollmentController;
 use App\Http\Controllers\System\ScanIssueController;
+use App\Http\Controllers\System\SosAlertController;
 use App\Http\Controllers\System\StorageMonitorController;
 use Illuminate\Support\Facades\Route;
 
@@ -47,6 +48,10 @@ Route::middleware(['auth', 'active.guard'])->group(function () {
     ]))->name('csrf.refresh');
     Route::post('/presence/heartbeat', fn () => response()->noContent())->name('presence.heartbeat');
 
+    Route::post('/sos', [SosAlertController::class, 'store'])->name('sos.store');
+    Route::get('/sos/status', [SosAlertController::class, 'status'])->name('sos.status');
+    Route::post('/sos/{alert}/details', [SosAlertController::class, 'details'])->name('sos.details');
+
     Route::get('/patrol/scan', [GuardPatrolController::class, 'create'])->name('patrol.scan');
     Route::get('/patrol/evidence', [GuardEvidenceController::class, 'index'])->name('patrol.evidence');
     Route::get('/guard/quick-help', function () {
@@ -76,6 +81,10 @@ Route::middleware(['auth', 'active.guard'])->group(function () {
     Route::post('/notifications/read-all', [NotificationReadController::class, 'storeAll'])->name('notifications.read-all');
 
     Route::middleware('supervisor')->group(function () {
+        Route::get('/sos', [SosAlertController::class, 'index'])->name('sos.index');
+        Route::get('/sos/active', [SosAlertController::class, 'active'])->name('sos.active');
+        Route::post('/sos/{alert}/acknowledge', [SosAlertController::class, 'acknowledge'])->name('sos.acknowledge');
+        Route::post('/sos/{alert}/resolve', [SosAlertController::class, 'resolve'])->name('sos.resolve');
         Route::get('/dashboard', DashboardController::class)->middleware('verified')->name('dashboard');
         Route::get('/guards/rfid-enrollment/latest', [RfidEnrollmentController::class, 'latest'])->name('guards.rfid-enrollment.latest');
         Route::get('/guards/{guard}/records', [GuardController::class, 'records'])->name('guards.records');

@@ -475,6 +475,38 @@
     }
 }
 
+/* Keep fixed patrol form actions above the emergency button. */
+@media (max-width: 85rem) {
+    .sos-clearance {
+        padding-bottom: calc(5.5rem + env(safe-area-inset-bottom));
+    }
+
+    .sos-clearance > section {
+        max-height: calc(100dvh - 6.5rem - env(safe-area-inset-bottom));
+    }
+}
+
+.sos-hold {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    touch-action: none;
+    user-select: none;
+}
+
+.sos-hold.is-holding::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: rgb(69 10 10 / 0.5);
+    transform-origin: left;
+    animation: sos-fill 2s linear forwards;
+}
+
+@keyframes sos-fill {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+}
+
 @media print {
     body {
         background: #ffffff !important;

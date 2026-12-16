@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\IncidentReport;
 use App\Models\PatrolLog;
 use App\Models\PushSubscription;
+use App\Models\SosAlert;
 use Illuminate\Support\Facades\Log;
 use Minishlink\WebPush\Subscription;
 use Minishlink\WebPush\WebPush;
@@ -12,6 +13,17 @@ use Throwable;
 
 class SupervisorPushNotifier
 {
+    public function sendSosAlert(SosAlert $alert): void
+    {
+        // Leave precise coordinates behind the supervisor login.
+        $this->sendToSupervisors([
+            'title' => 'SOS · Assistance requested',
+            'body' => $alert->guard_name.' sent an SOS at '.$alert->created_at->timezone('Asia/Manila')->format('g:i A').'. Open to review and acknowledge.',
+            'url' => route('sos.index').'#sos-'.$alert->id,
+            'tag' => 'sos-'.$alert->id,
+        ], 120);
+    }
+
     public function sendIncidentSubmitted(IncidentReport $incidentReport): void
     {
         $incidentReport->loadMissing(['securityGuard', 'checkpoint', 'patrolLog']);
@@ -47,7 +59,7 @@ class SupervisorPushNotifier
         ]);
     }
 
-    private function sendToSupervisors(array $payload): void
+    private function sendToSupervisors(array $payload, ?int $ttl = null): void
     {
         $vapid = $this->vapidConfig();
 
@@ -63,7 +75,7 @@ class SupervisorPushNotifier
             return;
         }
 
-        $ttl = max(60, (int) config('webpush.ttl', 3600));
+        $ttl ??= max(60, (int) config('webpush.ttl', 3600));
         $payload = [
             'icon' => asset('pwa-icon-192.png'),
             'badge' => asset('notification-badge.png'),

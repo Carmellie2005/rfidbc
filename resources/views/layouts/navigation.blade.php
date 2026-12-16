@@ -31,6 +31,7 @@
         'checkpoints' => '<svg class="'.$class.'" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 21s6-5.2 6-11a6 6 0 1 0-12 0c0 5.8 6 11 6 11Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /><path d="M12 12.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4Z" stroke="currentColor" stroke-width="2" /></svg>',
         'patrols' => '<svg class="'.$class.'" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 18.5c2.5 1.5 5.5 1.5 8 0 2.8-1.7 3.2-5.1.9-7.1L9.1 6.3C7.2 4.7 8.3 2 10.8 2H18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /><path d="M17 2h1.5A2.5 2.5 0 0 1 21 4.5V6M6 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>',
         'incidents' => '<svg class="'.$class.'" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 4.2 2.7 17.4A2 2 0 0 0 4.4 20h15.2a2 2 0 0 0 1.7-2.6L13.7 4.2a2 2 0 0 0-3.4 0Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>',
+        'sos' => '<svg class="'.$class.'" viewBox="0 0 24 24" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 18v-5a7 7 0 0 1 14 0v5M3 21h18M12 2v1M3 5l1 1m17-1-1 1M9 13a3 3 0 0 1 3-3"/></svg>',
         'scan' => '<svg class="'.$class.'" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 5h5v5H5V5Zm9 0h5v5h-5V5ZM5 14h5v5H5v-5Zm10 1h4m-4 4h4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>',
         'readers' => '<svg class="'.$class.'" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 9.5h8v5H5v-5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /><path d="M7.5 17h3M7.5 7h3M16 8c1.3 1.2 1.3 4.8 0 6M19 5c3 3.4 3 10.6 0 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>',
         'storage' => '<svg class="'.$class.'" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" stroke="currentColor" stroke-width="2" /><path d="M7 8h10M7 12h6M7 16h3" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>',
@@ -48,6 +49,7 @@
     $collapsedItems = $isSupervisor
         ? [
             ['label' => 'Dashboard', 'href' => route('dashboard'), 'icon' => 'dashboard', 'active' => request()->routeIs('dashboard')],
+            ['label' => 'SOS Alerts', 'href' => route('sos.index'), 'icon' => 'sos', 'active' => request()->routeIs('sos.index')],
             ['label' => 'Guards', 'href' => route('guards.index'), 'icon' => 'users', 'active' => request()->routeIs('guards.*')],
             ['label' => 'Checkpoints', 'href' => route('checkpoints.index'), 'icon' => 'checkpoints', 'active' => request()->routeIs('checkpoints.*')],
             ['label' => 'Patrol Logs', 'href' => route('patrol-logs.index'), 'icon' => 'patrols', 'active' => request()->routeIs('patrol-logs.*')],
@@ -283,6 +285,11 @@
             @if ($isSupervisor)
                 <div class="mt-6 space-y-3">
                     <p class="px-3 text-xs font-semibold uppercase tracking-wide text-slate-400">Monitoring</p>
+
+                    <a href="{{ route('sos.index') }}" class="{{ $linkClasses(request()->routeIs('sos.index')) }}" @click="sidebarOpen = false">
+                        {!! $navIcon('sos', 'h-5 w-5 shrink-0 text-red-600 dark:text-red-400') !!}
+                        <span>SOS Alerts</span>
+                    </a>
 
                     <a href="{{ route('patrol-logs.index') }}" class="{{ $linkClasses(request()->routeIs('patrol-logs.*')) }}" @click="sidebarOpen = false">
                         {!! $navIcon('patrols') !!}

@@ -44,7 +44,11 @@ const char* API_URL =
 
 // Generate with: php artisan rfid:issue-device-token ESP32-REG-01 --enrollment
 // Keep the real token private and never commit it to GitHub.
-const char* DEVICE_API_TOKEN = "PASTE_DEVICE_TOKEN_HERE";
+#include "device_token.h"
+
+// Use the trusted root certificates bundled with Arduino-ESP32 3.3.8.
+extern const uint8_t caBundleStart[] asm("_binary_x509_crt_bundle_start");
+extern const uint8_t caBundleEnd[] asm("_binary_x509_crt_bundle_end");
 
 // ======================================================
 // RFID PINS
@@ -1182,7 +1186,7 @@ void sendEnrollmentToLaravel(
 
   WiFiClientSecure client;
 
-  client.setInsecure();
+  client.setCACertBundle(caBundleStart, caBundleEnd - caBundleStart);
 
   HTTPClient http;
 

@@ -1,6 +1,7 @@
 import './bootstrap';
 
 import Alpine from 'alpinejs';
+import registerSos from './sos';
 import { Chart, registerables } from 'chart.js';
 
 Chart.register(...registerables);
@@ -2778,4 +2779,5 @@ Alpine.data('webPushManager', (config = {}) => ({
     },
 }));
 
+registerSos(Alpine, fetchJsonWithCsrf);
 Alpine.start();

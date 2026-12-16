@@ -134,7 +134,7 @@
                         x-show="open"
                         x-cloak
                         x-transition.opacity.duration.200ms
-                        class="fixed inset-0 z-[100] flex items-stretch justify-center overflow-hidden bg-slate-950/65 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+                        class="sos-clearance fixed inset-0 z-[100] flex items-stretch justify-center overflow-hidden bg-slate-950/65 p-0 backdrop-blur-sm sm:items-center sm:p-4"
                         role="dialog"
                         aria-modal="true"
                         aria-labelledby="guard-tutorial-title"
@@ -523,7 +523,7 @@
                 </template>
 
                 <template x-teleport="body">
-                    <div x-show="checklistModalOpen" x-cloak x-transition.opacity.duration.200ms class="fixed inset-0 z-[120] flex items-center justify-center overflow-hidden bg-slate-950/55 p-0 sm:p-4">
+                    <div x-show="checklistModalOpen" x-cloak x-transition.opacity.duration.200ms class="sos-clearance fixed inset-0 z-[120] flex items-center justify-center overflow-hidden bg-slate-950/55 p-0 sm:p-4">
                     <section class="flex h-[100dvh] max-h-[100dvh] w-full min-w-0 flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[92dvh] sm:max-w-5xl sm:rounded-lg">
                         <div class="flex items-start justify-between gap-4 border-b border-blue-100 px-4 py-4 sm:px-5">
                             <div class="min-w-0">
@@ -628,7 +628,7 @@
                 </template>
 
                 <template x-teleport="body">
-                <div x-show="incidentModalOpen" x-cloak x-transition.opacity.duration.200ms class="fixed inset-0 z-[120] flex items-center justify-center overflow-hidden bg-slate-950/60 p-0 sm:p-4" x-on:keydown.escape.window="incidentModalOpen && closeIncidentModal()">
+                <div x-show="incidentModalOpen" x-cloak x-transition.opacity.duration.200ms class="sos-clearance fixed inset-0 z-[120] flex items-center justify-center overflow-hidden bg-slate-950/60 p-0 sm:p-4" x-on:keydown.escape.window="incidentModalOpen && closeIncidentModal()">
                     <section class="flex h-[100dvh] max-h-[100dvh] w-full min-w-0 flex-col overflow-hidden bg-white shadow-2xl sm:h-auto sm:max-h-[92dvh] sm:max-w-xl sm:rounded-lg">
                         <div class="flex shrink-0 items-start justify-between gap-4 border-b border-blue-100 px-4 py-4 sm:px-5">
                             <div class="min-w-0">

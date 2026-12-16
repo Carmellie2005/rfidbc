@@ -14,6 +14,8 @@ return [
     |
     */
 
+    'campus_security_phone' => env('CAMPUS_SECURITY_PHONE'),
+
     'mailgun' => [
         'domain' => env('MAILGUN_DOMAIN'),
         'secret' => env('MAILGUN_SECRET'),

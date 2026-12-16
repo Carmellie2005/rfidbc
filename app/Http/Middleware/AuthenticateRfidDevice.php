@@ -2,9 +2,11 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Checkpoint;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpFoundation\Response;
 
 class AuthenticateRfidDevice
@@ -20,7 +22,7 @@ class AuthenticateRfidDevice
     {
         $token = $request->user()?->currentAccessToken();
 
-        if (! $token || ! $token->can($ability)) {
+        if (! $token instanceof PersonalAccessToken || ! $token->can($ability)) {
             return response()->json([
                 'message' => 'This RFID device is not authorized for this API action.',
             ], 403);
@@ -42,6 +44,28 @@ class AuthenticateRfidDevice
             ], 403);
         }
 
+        $request->merge(['device_uid' => $deviceUid]);
+
+        if ($tokenPrefix === 'rfid-device') {
+            // Only the authenticated reader UID can select a checkpoint.
+            $checkpoint = Checkpoint::where('device_uid', $deviceUid)->first();
+
+            foreach (['checkpoint_code', 'checkpoint', 'checkpoint_uid', 'code'] as $key) {
+                if (! $request->filled($key)) {
+                    continue;
+                }
+
+                $code = $request->input($key);
+                if (! is_string($code) || Str::upper(trim($code)) !== $checkpoint?->code) {
+                    return response()->json([
+                        'message' => 'The checkpoint does not belong to this RFID device.',
+                    ], 403);
+                }
+            }
+
+            $request->attributes->set('rfid_checkpoint', $checkpoint);
+        }
+
         return $next($request);
     }
 
@@ -54,7 +78,9 @@ class AuthenticateRfidDevice
             'reader',
         ] as $key) {
             if ($request->filled($key)) {
-                return Str::upper(trim((string) $request->input($key)));
+                $uid = $request->input($key);
+
+                return is_string($uid) ? Str::upper(trim($uid)) : null;
             }
         }
 
