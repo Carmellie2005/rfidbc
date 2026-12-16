@@ -77,6 +77,7 @@
         <div
             x-data="{
                 sidebarOpen: false,
+                guardGuideOpen: false,
                 sidebarCollapsed: window.innerWidth >= 1024 && window.localStorage.getItem('slsu-bc-patrol-sidebar-collapsed') === 'true',
                 notificationsOpen: false,
                 pageBusy: false,
@@ -181,6 +182,7 @@
 
             <div
                 class="app-content-shell flex min-h-0 flex-col lg:h-full lg:pl-72"
+                :inert="guardGuideOpen"
                 :class="sidebarCollapsed ? 'lg:!pl-16' : 'lg:!pl-72'"
             >
                 <header class="sticky top-0 z-30 shrink-0 border-b border-blue-100 bg-white/95 backdrop-blur dark:border-slate-800 dark:bg-slate-900/95">

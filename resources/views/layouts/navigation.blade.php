@@ -64,12 +64,12 @@
             ['label' => 'Scan Checkpoint', 'href' => route('patrol.scan'), 'icon' => 'scan', 'active' => request()->routeIs('patrol.scan')],
             ['label' => 'My Patrol Logs', 'href' => route('patrol-logs.index'), 'icon' => 'patrols', 'active' => request()->routeIs('patrol-logs.*')],
             ['label' => 'My Evidence', 'href' => route('patrol.evidence'), 'icon' => 'evidence', 'active' => request()->routeIs('patrol.evidence')],
-            ['label' => 'Quick Help', 'href' => route('guard.quick-help'), 'icon' => 'help', 'active' => request()->routeIs('guard.quick-help')],
+            ['label' => 'Tutorial & Help', 'href' => route('guard.quick-help'), 'icon' => 'help', 'active' => request()->routeIs('guard.quick-help')],
             ['label' => 'Profile', 'href' => route('profile.edit'), 'icon' => 'profile', 'active' => request()->routeIs('profile.edit')],
         ];
 @endphp
 
-<nav aria-label="System navigation">
+<nav aria-label="System navigation" :inert="guardGuideOpen">
     <button
         type="button"
         x-show="! sidebarOpen"
@@ -163,7 +163,7 @@
                 </a>
                 <a href="{{ route('guard.quick-help') }}" class="{{ $linkClasses(request()->routeIs('guard.quick-help')) }}" @click="sidebarOpen = false">
                     {!! $navIcon('help') !!}
-                    <span>Quick Help</span>
+                    <span>Tutorial &amp; Help</span>
                 </a>
                 <a href="{{ route('profile.edit') }}" class="{{ $linkClasses(request()->routeIs('profile.*')) }}" @click="sidebarOpen = false">
                     {!! $navIcon('profile') !!}
@@ -235,7 +235,7 @@
 
                     <a href="{{ route('guard.quick-help') }}" class="{{ $linkClasses(request()->routeIs('guard.quick-help')) }}" @click="sidebarOpen = false">
                         {!! $navIcon('help') !!}
-                        <span>Quick Help</span>
+                        <span>Tutorial &amp; Help</span>
                     </a>
                 @endunless
             </div>
