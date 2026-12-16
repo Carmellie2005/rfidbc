@@ -46,6 +46,16 @@ For deployment, run `php artisan migrate` and `npm run build`, use HTTPS, and re
 
 ## Reports And Records
 
+### Daily shift turnover
+
+At 8:05 AM Philippine time, the system prepares a PDF for the previous 8 AM to 8 AM duty period. An 8 AM scan belongs to the incoming shift. The roster supplies the assigned names. The summary counts saved patrol logs by scan time, incidents by report time (or incident time for older records), and SOS alerts by creation time. Open issues and statuses reflect the data available when the report was generated.
+
+Supervisors receive an in-app notification. Open **Reports → Shift Turnover Reports** and choose **Review**. **Save Remarks** updates the draft PDF. **Approve & Archive** saves the current remarks, reviewer and approval time, then makes the report read-only. Use the duty start date and status filters to find a PDF. The archive is shared by supervisor accounts only. This workflow sends no email.
+
+The Dokploy container starts Laravel's scheduler alongside Apache after migrations. For a local installation, run `php artisan migrate`, `npm run build` and keep `php artisan schedule:work` running. Use `php artisan schedule:list` to check registration. The scheduler checks every five minutes. The first run starts with the current day's turnover once due. Later runs catch up after downtime. To run the same check manually, use `php artisan reports:turnover`. Repeated checks preserve existing drafts and approvals. Include the `shift_reports` table in database backups to retain the snapshots and PDF files.
+
+### Retained records
+
 The system keeps records for:
 
 - Guard profiles
@@ -56,6 +66,7 @@ The system keeps records for:
 - Area selfie proof
 - Incident reports
 - Audit trail records
+- Shift turnover reports
 
 ## Privacy And Access
 

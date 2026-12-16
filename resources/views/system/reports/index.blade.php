@@ -21,6 +21,7 @@
 
     <div class="py-5 sm:py-8">
         <div class="mx-auto max-w-7xl space-y-6 px-4 sm:px-6 lg:px-8">
+            @include('system.reports.tabs')
             <form
                 method="GET"
                 action="{{ route('reports.index') }}"

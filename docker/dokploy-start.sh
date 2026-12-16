@@ -18,4 +18,4 @@ php artisan storage:link --force || true
 php artisan config:cache
 php artisan view:cache
 
-exec apache2-foreground
+exec /usr/bin/supervisord -c /etc/supervisor/patrol.conf

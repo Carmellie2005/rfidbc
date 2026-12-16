@@ -19,6 +19,7 @@ ENV APP_DEBUG=false
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         git \
+        supervisor \
         unzip \
         zip \
         libcurl4-openssl-dev \
@@ -64,6 +65,7 @@ RUN COMPOSER_ALLOW_SUPERUSER=1 composer install \
 COPY . .
 COPY --from=frontend /app/public/build ./public/build
 COPY docker/dokploy-start.sh /usr/local/bin/dokploy-start.sh
+COPY docker/supervisord.conf /etc/supervisor/patrol.conf
 
 RUN COMPOSER_ALLOW_SUPERUSER=1 composer dump-autoload --optimize \
     && php artisan package:discover --ansi \

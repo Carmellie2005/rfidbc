@@ -26,6 +26,7 @@
         : 'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-600 hover:bg-blue-50 hover:text-blue-800 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-blue-100';
 
     $navIcon = fn ($icon, $class = 'h-5 w-5 shrink-0') => new \Illuminate\Support\HtmlString(match ($icon) {
+        'reports' => '<svg class="'.$class.'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3v18h17M9 16v-5m5 5V5m5 11V9"/></svg>',
         'dashboard' => '<svg class="'.$class.'" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 13h7V4H4v9Zm0 7h7v-5H4v5Zm9 0h7v-9h-7v9Zm0-11h7V4h-7v5Z" fill="currentColor" /></svg>',
         'users' => '<svg class="'.$class.'" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M16 18c0-2.2-1.8-4-4-4s-4 1.8-4 4M12 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM20 18c0-1.7-1-3.1-2.4-3.7M17 6.2a2.8 2.8 0 0 1 0 5.6M4 18c0-1.7 1-3.1 2.4-3.7M7 6.2a2.8 2.8 0 0 0 0 5.6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>',
         'checkpoints' => '<svg class="'.$class.'" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 21s6-5.2 6-11a6 6 0 1 0-12 0c0 5.8 6 11 6 11Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" /><path d="M12 12.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4Z" stroke="currentColor" stroke-width="2" /></svg>',
@@ -55,6 +56,7 @@
             ['label' => 'Patrol Logs', 'href' => route('patrol-logs.index'), 'icon' => 'patrols', 'active' => request()->routeIs('patrol-logs.*')],
             ['label' => 'Device Diagnostics', 'href' => route('readers.index'), 'icon' => 'readers', 'active' => request()->routeIs('readers.*')],
             ['label' => 'Incidents', 'href' => route('incidents.index'), 'icon' => 'incidents', 'active' => request()->routeIs('incidents.*')],
+            ['label' => 'Reports', 'href' => route('reports.index'), 'icon' => 'reports', 'active' => request()->routeIs('reports.*')],
             ['label' => 'Storage & Backups', 'href' => route('storage-monitor.index'), 'icon' => 'storage', 'active' => request()->routeIs('storage-monitor.*')],
             ['label' => 'Audit Trail', 'href' => route('audit-logs.index'), 'icon' => 'audit', 'active' => request()->routeIs('audit-logs.*')],
         ]
@@ -332,6 +334,11 @@
                     <a href="{{ route('storage-monitor.index') }}" class="{{ $linkClasses(request()->routeIs('storage-monitor.*')) }}" @click="sidebarOpen = false">
                         {!! $navIcon('storage') !!}
                         <span>Storage &amp; Backups</span>
+                    </a>
+
+                    <a href="{{ route('reports.index') }}" class="{{ $linkClasses(request()->routeIs('reports.*')) }}" @click="sidebarOpen = false">
+                        {!! $navIcon('reports') !!}
+                        <span>Reports</span>
                     </a>
 
                     <a href="{{ route('audit-logs.index') }}" class="{{ $linkClasses(request()->routeIs('audit-logs.*')) }}" @click="sidebarOpen = false">

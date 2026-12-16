@@ -17,6 +17,7 @@ use App\Http\Controllers\System\ReaderStatusController;
 use App\Http\Controllers\System\ReportController;
 use App\Http\Controllers\System\RfidEnrollmentController;
 use App\Http\Controllers\System\ScanIssueController;
+use App\Http\Controllers\System\ShiftReportController;
 use App\Http\Controllers\System\SosAlertController;
 use App\Http\Controllers\System\StorageMonitorController;
 use Illuminate\Support\Facades\Route;
@@ -97,6 +98,13 @@ Route::middleware(['auth', 'active.guard'])->group(function () {
         Route::get('/incidents', [IncidentReportController::class, 'index'])->name('incidents.index');
         Route::patch('/incidents/{incidentReport}', [IncidentReportController::class, 'update'])->name('incidents.update');
         Route::get('/reports', [ReportController::class, 'index'])->name('reports.index');
+        Route::prefix('reports/turnover')->name('reports.turnover.')->controller(ShiftReportController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/{report}', 'show')->name('show');
+            Route::get('/{report}/pdf', 'pdf')->name('pdf');
+            Route::post('/{report}/remarks', 'remarks')->name('remarks');
+            Route::post('/{report}/approve', 'approve')->name('approve');
+        });
         Route::get('/reader-status', [ReaderStatusController::class, 'index'])->name('readers.index');
         Route::get('/storage-monitor', [StorageMonitorController::class, 'index'])->name('storage-monitor.index');
         Route::get('/storage-monitor/inventory', [StorageMonitorController::class, 'downloadInventory'])->name('storage-monitor.inventory');
