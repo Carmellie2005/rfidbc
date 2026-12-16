@@ -2,6 +2,7 @@ import './bootstrap';
 
 import Alpine from 'alpinejs';
 import registerSos from './sos';
+import patrolOffline from './patrolOffline';
 import { Chart, registerables } from 'chart.js';
 
 Chart.register(...registerables);
@@ -832,6 +833,7 @@ Alpine.data('guardTutorial', (config = {}) => ({
 
 
 Alpine.data('patrolScan', (config = {}) => ({
+    ...patrolOffline(fetchJsonWithCsrf),
     incident: config.incident || false,
     incidentImageCount: 0,
     incidentImageError: '',
@@ -882,9 +884,10 @@ Alpine.data('patrolScan', (config = {}) => ({
     verificationMessage: '',
     submittingPatrol: false,
 
-    boot() {
+    async boot() {
         this.verificationMessage = 'Scan RFID, take the required area selfie, then complete the patrol checklist.';
         this.loadIncidentEvidence();
+        await this.initOffline();
 
         if (this.incidentModalOpen) {
             this.checklistModalOpen = false;
@@ -1218,20 +1221,24 @@ Alpine.data('patrolScan', (config = {}) => ({
     },
 
     startPolling() {
+        clearInterval(this.pollingTimer);
         this.fetchPendingScan();
         this.pollingTimer = setInterval(() => this.fetchPendingScan(), 3000);
     },
 
     async fetchPendingScan() {
-        if (this.pendingScan) {
+        if (this.pendingScan || !this.online || this.polling) {
             return;
         }
 
+        this.polling = true;
         try {
             const response = await fetch(this.pendingScanUrl, {
+                cache: 'no-store',
                 headers: {
                     'Accept': 'application/json',
                     'X-Requested-With': 'XMLHttpRequest',
+                    ...(this.signingKey ? { 'X-Patrol-Key': this.signingKey } : {}),
                 },
             });
 
@@ -1242,6 +1249,9 @@ Alpine.data('patrolScan', (config = {}) => ({
             const data = await response.json();
 
             if (data.pending && data.patrol_log) {
+                if (this.lastSubmittedId === data.patrol_log.id || this.queuedIds.includes(data.patrol_log.id)) return;
+                if (data.receipt && !this.ownsReceipt(data.receipt)) return;
+                this.receipt = data.receipt;
                 this.pendingScan = data.patrol_log;
                 this.patrolLogId = data.patrol_log.id;
                 this.scanMessage = this.areaSelfieComplete()
@@ -1258,6 +1268,8 @@ Alpine.data('patrolScan', (config = {}) => ({
             }
         } catch (error) {
             this.scanMessage = 'Waiting for RFID scan. Check Wi-Fi if this takes too long.';
+        } finally {
+            this.polling = false;
         }
     },
 
@@ -1327,7 +1339,7 @@ Alpine.data('patrolScan', (config = {}) => ({
                 throw new Error(data.message || 'The pending scan could not be cancelled.');
             }
 
-            this.resetAfterPendingScanCancelled(data.message || 'Pending scan cancelled. Scan your RFID again when ready.');
+            this.resetPatrol(data.message || 'Pending scan cancelled. Scan your RFID again when ready.');
         } catch (error) {
             this.cancelScanError = error?.message || 'The pending scan could not be cancelled.';
         } finally {
@@ -1335,8 +1347,11 @@ Alpine.data('patrolScan', (config = {}) => ({
         }
     },
 
-    resetAfterPendingScanCancelled(message) {
+    resetPatrol(message) {
         this.stopCamera();
+        this.receipt = null;
+        this.saveError = '';
+        document.querySelectorAll('input[name^="checklist_statuses["]').forEach(input => { input.checked = false; });
         this.clearAreaSelfieFields();
         this.clearIncidentReport();
         this.pendingScan = null;
@@ -1614,6 +1629,11 @@ Alpine.data('patrolScan', (config = {}) => ({
         const category = this.$refs.incidentCategory?.value || '';
         const description = this.$refs.incidentDescription?.value?.trim() || '';
 
+        if (description.length > 3000) {
+            this.incidentFormError = 'Use 3,000 characters or fewer for the incident description.';
+            return false;
+        }
+
         if (! category || ! description) {
             this.incidentFormError = 'Complete the incident category and description before submitting.';
             return false;
@@ -1772,6 +1792,7 @@ Alpine.data('patrolScan', (config = {}) => ({
         if (this.cameraStream) {
             void setCameraTorch(this.cameraStream, false);
             this.cameraStream.getTracks().forEach((track) => track.stop());
+            if (this.$refs.areaSelfieVideo) this.$refs.areaSelfieVideo.srcObject = null;
             this.cameraStream = null;
         }
 
@@ -1779,6 +1800,10 @@ Alpine.data('patrolScan', (config = {}) => ({
     },
 
     handleSubmit(event) {
+        if (this.submittingPatrol) {
+            event.preventDefault();
+            return;
+        }
         if (this.imageCompressionBusy) {
             event.preventDefault();
             this.verificationMessage = 'Please wait while photos are being prepared.';
@@ -1794,8 +1819,15 @@ Alpine.data('patrolScan', (config = {}) => ({
             return;
         }
 
+        if (Number(this.areaSelfieAccuracy) > 10000) {
+            event.preventDefault();
+            this.saveError = 'GPS accuracy is too low. Review the scan and retake the photo.';
+            return;
+        }
+
         if (! this.validateChecklistCompletion()) {
             event.preventDefault();
+            this.saveError = this.verificationMessage;
             this.checklistModalOpen = true;
             return;
         }
@@ -1809,6 +1841,16 @@ Alpine.data('patrolScan', (config = {}) => ({
                 this.openIncidentModal();
                 return;
             }
+        }
+
+        if (this.offlineAvailable || !navigator.onLine) {
+            event.preventDefault();
+            if (!this.offlineAvailable) {
+                this.saveError = 'Offline saving is unavailable on this device. Reconnect and submit again.';
+                return;
+            }
+            void this.savePatrol(event.target);
+            return;
         }
 
         this.submittingPatrol = true;

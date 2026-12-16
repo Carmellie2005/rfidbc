@@ -245,6 +245,9 @@ class PatrolAreaSelfieTest extends TestCase
         $response
             ->assertOk()
             ->assertSee('Area Selfie')
+            ->assertSee('Sync Now')
+            ->assertSee('Save Offline')
+            ->assertSee('patrol-sync.js')
             ->assertSee('Take Photo')
             ->assertSee('Take a photo at the checkpoint area')
             ->assertSee('GPS can be stamped on the saved photo')
@@ -417,6 +420,119 @@ class PatrolAreaSelfieTest extends TestCase
             $this->assertStoredImageIsCompressedJpeg($image->image_path);
             $this->assertSame(base64_encode(Storage::disk('public')->get($image->image_path)), $image->image_data);
         });
+    }
+
+    public function test_offline_completion_preserves_the_new_scan_and_acknowledges_retries_once(): void
+    {
+        Storage::fake('public');
+        [$user, $guard, $log] = $this->pendingAreaSelfiePatrol();
+        $scannedAt = $log->scanned_at;
+        $this->actingAs($user)->getJson(route('patrol.offline.session'))
+            ->assertOk()->assertJsonPath('guard_id', $guard->id)->assertJsonStructure(['token', 'user_id']);
+        $this->travel(4)->minutes();
+        $packet = $this->signedPatrol($user, $log);
+        $this->travel(5)->minutes();
+        $this->app['auth']->forgetGuards();
+        $next = $this->postJson(route('api.rfid-scan'), [
+            'rfid_uid' => $guard->rfid_uid, 'device_uid' => 'ESP32-IT-01',
+        ], $this->rfidDeviceHeaders('ESP32-IT-01'))->assertCreated()->json('patrol_log_id');
+        $this->assertSame('expired', $log->fresh()->status);
+        $this->actingAs($user)->postJson(route('patrol.offline.prepare'), [
+            'patrol_log_id' => $log->id, 'public_key' => 'abcd',
+        ])->assertConflict();
+
+        foreach ([1, 2] as $attempt) {
+            $this->postJson(route('patrol.offline.sync'), $packet + ['area_selfie_latitude' => '0'])
+                ->assertOk()->assertExactJson([
+                    'patrol_log_id' => $log->id,
+                    'digest' => hash('sha256', $packet['payload']),
+                ]);
+        }
+        $log->refresh();
+        $this->assertSame('valid', $log->status);
+        $this->assertTrue($log->scanned_at->equalTo($scannedAt));
+        $this->assertTrue($log->device_saved_at->equalTo($scannedAt->copy()->addMinutes(4)));
+        $this->assertTrue($log->synced_at->equalTo(now()));
+        $this->assertSame('10.3456789', $log->area_selfie_latitude);
+        $this->assertSame(1, $log->checklistResponse()->count());
+        $this->assertSame(1, AuditLog::where('action', 'patrol_completed')->count());
+        $this->assertSame('pending_selfie', PatrolLog::findOrFail($next)->status);
+        $this->getJson(route('patrol.pending-scan'))->assertJsonPath('patrol_log.id', $next);
+    }
+
+    public function test_offline_signature_rejects_tampering_wrong_accounts_and_cancelled_scans(): void
+    {
+        [$user, $guard, $log] = $this->pendingAreaSelfiePatrol();
+        $this->getJson(route('patrol.offline.session'))->assertUnauthorized();
+        $packet = $this->signedPatrol($user, $log);
+        $altered = str_replace('10.3456789', '12.0000000', $packet['payload']);
+        $this->postJson(route('patrol.offline.sync'), ['payload' => $altered] + $packet)->assertForbidden();
+
+        $other = User::factory()->create(['role' => 'guard']);
+        $guard->replicate()->fill(['user_id' => $other->id, 'employee_no' => 'SG-002', 'rfid_uid' => 'ABCD2222'])->save();
+        $this->actingAs($other)->postJson(route('patrol.offline.sync'), $packet)->assertForbidden();
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->postJson(route('patrol.offline.sync'), $packet)->assertForbidden();
+        $this->assertSame('pending_selfie', $log->fresh()->status);
+        $this->actingAs($user)->postJson(route('patrol.cancel'), ['patrol_log_id' => $log->id])->assertOk();
+        $this->postJson(route('patrol.offline.sync'), $packet)->assertUnprocessable();
+        $this->assertDatabaseCount('checklist_responses', 0);
+    }
+
+    public function test_offline_incident_photos_are_verified_and_conflicting_submissions_are_rejected(): void
+    {
+        Storage::fake('public');
+        [$user, , $log] = $this->pendingAreaSelfiePatrol();
+        $photos = [UploadedFile::fake()->image('a.jpg'), UploadedFile::fake()->image('b.jpg')];
+        $packet = $this->signedPatrol($user, $log, [
+            'has_incident' => '1', 'incident_category' => 'Safety Hazard',
+            'incident_priority' => 'high', 'incident_description' => 'Loose railing.',
+        ], $photos);
+        $second = $this->signedPatrol($user, $log);
+
+        $this->post(route('patrol.offline.sync'), ['photos' => [UploadedFile::fake()->image('a.jpg', 20, 30), $photos[1]]] + $packet,
+            ['Accept' => 'application/json'])->assertUnprocessable();
+        $this->post(route('patrol.offline.sync'), $packet, ['Accept' => 'application/json'])->assertOk();
+        $this->postJson(route('patrol.offline.sync'), $second)->assertConflict();
+        $this->assertSame(2, $log->fresh()->incidentReport->images()->count());
+        $this->assertDatabaseCount('incident_reports', 1);
+    }
+
+    public function test_signed_patrol_still_requires_a_valid_selfie_gps_and_checklist(): void
+    {
+        [$user, , $log] = $this->pendingAreaSelfiePatrol();
+        $packet = $this->signedPatrol($user, $log, ['area_selfie_latitude' => '100', 'checklist_statuses' => []]);
+        $this->postJson(route('patrol.offline.sync'), $packet)
+            ->assertUnprocessable()->assertJsonValidationErrors(['area_selfie_latitude', 'checklist_statuses']);
+        $packet = $this->signedPatrol($user, $log, ['area_selfie_capture' => 'invalid']);
+        $this->postJson(route('patrol.offline.sync'), $packet)
+            ->assertUnprocessable()->assertJsonValidationErrors(['area_selfie_capture']);
+        $this->assertSame('pending_selfie', $log->fresh()->status);
+    }
+
+    private function signedPatrol(User $user, PatrolLog $log, array $overrides = [], array $photos = []): array
+    {
+        $options = ['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048];
+        $config = dirname(PHP_BINARY).'/extras/ssl/openssl.cnf';
+        if (is_file($config)) {
+            $options['config'] = $config;
+        }
+        $key = openssl_pkey_new($options);
+        $spki = preg_replace('/-----[^-]+-----|\s/', '', openssl_pkey_get_details($key)['key']);
+        $receipt = $this->actingAs($user)->postJson(route('patrol.offline.prepare'), [
+            'patrol_log_id' => $log->id, 'public_key' => $spki,
+        ])->assertOk()->json();
+        $payload = json_encode([
+            ...$receipt,
+            'saved_at' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
+            'fields' => $overrides + $this->areaSelfiePayload() + $this->normalChecklistStatuses(),
+            'photos' => array_map(fn ($file) => [
+                'name' => $file->getClientOriginalName(), 'sha256' => hash_file('sha256', $file->getRealPath()),
+            ], $photos),
+        ], JSON_THROW_ON_ERROR);
+        openssl_sign($payload, $signature, $key, OPENSSL_ALGO_SHA256);
+
+        return ['payload' => $payload, 'signature' => base64_encode($signature), 'photos' => $photos];
     }
 
     private function areaSelfiePayload(): array

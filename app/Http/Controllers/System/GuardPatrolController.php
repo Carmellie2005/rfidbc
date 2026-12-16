@@ -12,6 +12,7 @@ use App\Models\SystemNotification;
 use App\Support\AuditLogger;
 use App\Support\ImageCompressor;
 use App\Support\PatrolChecklist;
+use App\Services\OfflinePatrol;
 use App\Services\SupervisorEmailNotifier;
 use App\Services\SupervisorPushNotifier;
 use Illuminate\Http\JsonResponse;
@@ -25,6 +26,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class GuardPatrolController extends Controller
@@ -184,14 +186,70 @@ class GuardPatrolController extends Controller
         }
 
         $patrolLog = $this->latestPendingPatrolFor($guard);
+        $receipt = null;
+        $spki = $request->header('X-Patrol-Key');
+        if ($patrolLog?->scanned_at && $spki && preg_match('/^[a-zA-Z0-9+\/=]{1,512}$/D', $spki)) {
+            $this->activeGuard($request);
+            $receipt = OfflinePatrol::prepare($user, $patrolLog, $spki);
+        }
 
         return response()->json([
             'pending' => (bool) $patrolLog,
             'patrol_log' => $patrolLog ? $this->patrolLogPayload($patrolLog) : null,
+            'receipt' => $receipt,
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function activeGuard(Request $request): Guard
+    {
+        $user = $request->user();
+        $guard = $user->guardProfile;
+        abort_unless($user->role === 'guard' && ! $user->must_change_password && $guard?->status === 'active',
+            403, 'An active guard account is required to sync patrols.');
+
+        return $guard;
+    }
+
+    public function syncSession(Request $request): JsonResponse
+    {
+        $guard = $this->activeGuard($request);
+
+        return response()->json([
+            'user_id' => $request->user()->id,
+            'guard_id' => $guard->id,
+            'token' => csrf_token(),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function prepareSync(Request $request): JsonResponse
+    {
+        $guard = $this->activeGuard($request);
+        $data = $request->validate([
+            'patrol_log_id' => ['required', 'integer'],
+            'public_key' => ['required', 'string', 'max:512', 'regex:/^[a-zA-Z0-9+\/=]+$/D'],
         ]);
+
+        $log = PatrolLog::where('guard_id', $guard->id)->find($data['patrol_log_id']);
+        abort_unless($log && $this->isPendingPatrol($log) && $log->scanned_at, 409, 'This scan is no longer pending.');
+
+        return response()->json(OfflinePatrol::prepare($request->user(), $log, $data['public_key']))
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function sync(Request $request, SupervisorEmailNotifier $emailNotifier, SupervisorPushNotifier $pushNotifier): JsonResponse
+    {
+        $this->activeGuard($request);
+        $offline = OfflinePatrol::verify($request);
+
+        return $this->complete($offline->form, $emailNotifier, $pushNotifier, $offline);
     }
 
     public function store(Request $request, SupervisorEmailNotifier $emailNotifier, SupervisorPushNotifier $pushNotifier): RedirectResponse
+    {
+        return $this->complete($request, $emailNotifier, $pushNotifier);
+    }
+
+    private function complete(Request $request, SupervisorEmailNotifier $emailNotifier, SupervisorPushNotifier $pushNotifier, ?OfflinePatrol $offline = null): RedirectResponse|JsonResponse
     {
         $user = $request->user();
         $guard = $user?->guardProfile;
@@ -244,102 +302,14 @@ class GuardPatrolController extends Controller
             'incident_evidence_ids.max' => 'Please attach up to 3 saved incident evidence images only.',
         ]);
 
-        $patrolLog = PatrolLog::with('checkpoint')
-            ->whereKey($data['patrol_log_id'])
-            ->where('guard_id', $guard->id)
-            ->where('rfid_status', 'valid')
-            ->whereIn('status', ['pending_face', 'pending_selfie', 'pending_checklist'])
-            ->first();
-
-        if (! $patrolLog) {
-            return back()->with('warning', 'No pending RFID scan is available for this guard. Please scan your card at the checkpoint again.');
+        $result = DB::transaction(fn () => $this->savePatrol($request, $guard, $data, $offline));
+        if (! is_array($result)) {
+            return $result;
         }
 
-        $areaSelfieImage = $this->imageFromCaptureDataUrl($data['area_selfie_capture'] ?? null);
-
-        if (! $areaSelfieImage) {
-            return back()
-                ->withInput()
-                ->withErrors(['area_selfie_capture' => 'Take a clear area selfie before submitting the patrol record.']);
-        }
-
-        $patrolStatus = 'valid';
+        [$patrolLog, $incidentReport] = $result;
+        $selfieCapturedAt = $patrolLog->area_selfie_captured_at;
         $checkpoint = $patrolLog->checkpoint;
-        $incidentImageFiles = $this->incidentImageFiles($request);
-        $incidentEvidenceIds = collect($data['incident_evidence_ids'] ?? [])
-            ->map(fn ($id) => (int) $id)
-            ->filter(fn (int $id) => $id > 0)
-            ->unique()
-            ->values();
-        $incidentEvidence = $this->incidentEvidenceForSubmission($guard, $incidentEvidenceIds);
-        $incidentImageError = $this->incidentImageError($request, $incidentImageFiles, $incidentEvidence->count());
-        $incidentReport = null;
-        $submittedAt = now(config('app.timezone'));
-        $selfieCapturedAt = Carbon::parse($data['area_selfie_captured_at'])->timezone(config('app.timezone'));
-
-        if ($incidentImageError) {
-            return back()
-                ->withInput()
-                ->withErrors(['incident_camera_images' => $incidentImageError]);
-        }
-
-        if ($request->boolean('has_incident') && $incidentEvidenceIds->count() !== $incidentEvidence->count()) {
-            return back()
-                ->withInput()
-                ->withErrors(['incident_evidence_ids' => 'One or more saved incident evidence images are no longer available. Please refresh the evidence list and select them again.']);
-        }
-
-        DB::transaction(function () use ($request, $data, $guard, $patrolLog, $checkpoint, $patrolStatus, $areaSelfieImage, $selfieCapturedAt, $incidentImageFiles, $incidentEvidence, $submittedAt, &$incidentReport) {
-            $areaSelfiePath = $this->storePatrolAreaSelfie($areaSelfieImage, $guard);
-
-            $patrolLog->update([
-                'status' => $patrolStatus,
-                'area_selfie_path' => $areaSelfiePath,
-                'area_selfie_mime_type' => $areaSelfieImage['mime_type'],
-                'area_selfie_image_data' => base64_encode($areaSelfieImage['contents']),
-                'area_selfie_captured_at' => $selfieCapturedAt,
-                'area_selfie_latitude' => $data['area_selfie_latitude'],
-                'area_selfie_longitude' => $data['area_selfie_longitude'],
-                'area_selfie_accuracy' => $data['area_selfie_accuracy'] ?? null,
-                'notes' => null,
-            ]);
-
-            $this->expireOtherPendingPatrols($guard, $patrolLog);
-
-            $checklistResponse = $patrolLog->checklistResponse()->create([
-                ...PatrolChecklist::valuesFromRequest($request),
-                'item_statuses' => PatrolChecklist::statusesFromRequest($request),
-            ]);
-
-            if ($request->boolean('has_incident')) {
-                $incidentPriority = $data['incident_priority'] ?? PatrolChecklist::defaultIncidentPriority($data['incident_category'] ?? null);
-
-                $incidentReport = IncidentReport::create([
-                    'patrol_log_id' => $patrolLog->id,
-                    'guard_id' => $guard->id,
-                    'checkpoint_id' => $checkpoint?->id,
-                    'title' => $data['incident_category'],
-                    'incident_type' => $data['incident_category'],
-                    'category' => $data['incident_category'],
-                    'priority' => $incidentPriority,
-                    'severity' => $this->severityFromPriority($incidentPriority),
-                    'location' => $checkpoint?->location,
-                    'incident_at' => $submittedAt,
-                    'occurred_at' => $submittedAt,
-                    'reported_at' => $submittedAt,
-                    'description' => $data['incident_description'],
-                    'status' => 'submitted',
-                ]);
-
-                $imagePaths = $this->storeIncidentImages($incidentReport, $incidentImageFiles);
-                $evidenceImagePaths = $this->attachStoredIncidentEvidence($incidentReport, $incidentEvidence, count($imagePaths));
-                $imagePaths = [...$imagePaths, ...$evidenceImagePaths];
-
-                if ($imagePaths !== []) {
-                    $incidentReport->update(['image_path' => $imagePaths[0]]);
-                }
-            }
-        });
 
         AuditLogger::record(
             'patrol_completed',
@@ -354,6 +324,8 @@ class GuardPatrolController extends Controller
                 'area_selfie_latitude' => $data['area_selfie_latitude'],
                 'area_selfie_longitude' => $data['area_selfie_longitude'],
                 'incident_report_id' => $incidentReport?->id,
+                'device_saved_at' => $patrolLog->device_saved_at?->toIso8601String(),
+                'synced_at' => $patrolLog->synced_at?->toIso8601String(),
             ]
         );
 
@@ -388,10 +360,129 @@ class GuardPatrolController extends Controller
 
         $pushNotifier->sendPatrolSubmitted($patrolLog);
 
-        return redirect()->route('patrol.scan')->with('status', 'Checkpoint visit recorded successfully.');
+        return $offline
+            ? $this->syncReceipt($patrolLog)
+            : redirect()->route('patrol.scan')->with('status', 'Checkpoint visit recorded successfully.');
+    }
+
+    private function syncReceipt(PatrolLog $log): JsonResponse
+    {
+        return response()->json(['patrol_log_id' => $log->id, 'digest' => $log->sync_digest]);
+    }
+
+    private function savePatrol(Request $request, Guard $guard, array $data, ?OfflinePatrol $offline): array|RedirectResponse|JsonResponse
+    {
+        // Serialize submissions before writing files, consuming evidence or notifying supervisors.
+        $patrolLog = PatrolLog::with('checkpoint')
+            ->whereKey($data['patrol_log_id'])
+            ->where('guard_id', $guard->id)
+            ->where('rfid_status', 'valid')
+            ->lockForUpdate()
+            ->first();
+
+        if ($offline) {
+            abort_unless($patrolLog, 409, 'The original scan is no longer available.');
+            $offline->assertMatches($request->user(), $patrolLog);
+            if ($patrolLog->status === 'valid' && $patrolLog->sync_digest === $offline->digest) {
+                return $this->syncReceipt($patrolLog);
+            }
+
+            abort_unless($this->isPendingPatrol($patrolLog)
+                || ($patrolLog->status === 'expired' && $patrolLog->superseded_at),
+                409, 'The original scan has already been completed or closed.');
+        } elseif (! $patrolLog || ! $this->isPendingPatrol($patrolLog)) {
+            return back()->with('warning', 'No pending RFID scan is available for this guard. Please scan your card at the checkpoint again.');
+        }
+
+        $areaSelfieImage = $this->imageFromCaptureDataUrl($data['area_selfie_capture'] ?? null);
+
+        if (! $areaSelfieImage) {
+            throw ValidationException::withMessages(['area_selfie_capture' => 'Take a clear area selfie before submitting the patrol record.']);
+        }
+
+        $checkpoint = $patrolLog->checkpoint;
+        $incidentImageFiles = $this->incidentImageFiles($request);
+        $incidentEvidenceIds = collect($data['incident_evidence_ids'] ?? [])
+            ->map(fn ($id) => (int) $id)
+            ->filter(fn (int $id) => $id > 0)
+            ->unique()
+            ->values();
+        $incidentEvidence = $this->incidentEvidenceForSubmission($guard, $incidentEvidenceIds);
+        $incidentImageError = $this->incidentImageError($request, $incidentImageFiles, $incidentEvidence->count());
+        $incidentReport = null;
+        $submittedAt = now(config('app.timezone'));
+        $selfieCapturedAt = Carbon::parse($data['area_selfie_captured_at'])->timezone(config('app.timezone'));
+
+        if ($incidentImageError) {
+            throw ValidationException::withMessages(['incident_camera_images' => $incidentImageError]);
+        }
+
+        if ($request->boolean('has_incident') && $incidentEvidenceIds->count() !== $incidentEvidence->count()) {
+            throw ValidationException::withMessages(['incident_evidence_ids' => 'One or more saved incident evidence images are no longer available. Please refresh the evidence list and select them again.']);
+        }
+
+        $areaSelfiePath = $this->storePatrolAreaSelfie($areaSelfieImage, $guard);
+
+        $patrolLog->update([
+            'status' => 'valid',
+            'sync_digest' => $offline?->digest,
+            'device_saved_at' => $offline?->savedAt,
+            'synced_at' => $offline ? $submittedAt : null,
+            'area_selfie_path' => $areaSelfiePath,
+            'area_selfie_mime_type' => $areaSelfieImage['mime_type'],
+            'area_selfie_image_data' => base64_encode($areaSelfieImage['contents']),
+            'area_selfie_captured_at' => $selfieCapturedAt,
+            'area_selfie_latitude' => $data['area_selfie_latitude'],
+            'area_selfie_longitude' => $data['area_selfie_longitude'],
+            'area_selfie_accuracy' => $data['area_selfie_accuracy'] ?? null,
+            'notes' => null,
+        ]);
+
+        $this->expireOtherPendingPatrols($guard, $patrolLog);
+
+        $patrolLog->checklistResponse()->create([
+            ...PatrolChecklist::valuesFromRequest($request),
+            'item_statuses' => PatrolChecklist::statusesFromRequest($request),
+        ]);
+
+        if ($request->boolean('has_incident')) {
+            $incidentPriority = $data['incident_priority'] ?? PatrolChecklist::defaultIncidentPriority($data['incident_category'] ?? null);
+
+            $incidentReport = IncidentReport::create([
+                'patrol_log_id' => $patrolLog->id,
+                'guard_id' => $guard->id,
+                'checkpoint_id' => $checkpoint?->id,
+                'title' => $data['incident_category'],
+                'incident_type' => $data['incident_category'],
+                'category' => $data['incident_category'],
+                'priority' => $incidentPriority,
+                'severity' => $this->severityFromPriority($incidentPriority),
+                'location' => $checkpoint?->location,
+                'incident_at' => $submittedAt,
+                'occurred_at' => $submittedAt,
+                'reported_at' => $submittedAt,
+                'description' => $data['incident_description'],
+                'status' => 'submitted',
+            ]);
+
+            $imagePaths = $this->storeIncidentImages($incidentReport, $incidentImageFiles);
+            $evidenceImagePaths = $this->attachStoredIncidentEvidence($incidentReport, $incidentEvidence, count($imagePaths));
+            $imagePaths = [...$imagePaths, ...$evidenceImagePaths];
+
+            if ($imagePaths !== []) {
+                $incidentReport->update(['image_path' => $imagePaths[0]]);
+            }
+        }
+
+        return [$patrolLog, $incidentReport];
     }
 
     public function cancel(Request $request): JsonResponse|RedirectResponse
+    {
+        return DB::transaction(fn () => $this->cancelPending($request));
+    }
+
+    private function cancelPending(Request $request): JsonResponse|RedirectResponse
     {
         $data = $request->validate([
             'patrol_log_id' => ['required', 'integer'],
@@ -408,6 +499,7 @@ class GuardPatrolController extends Controller
             ->where('guard_id', $guard->id)
             ->where('rfid_status', 'valid')
             ->whereIn('status', ['pending_face', 'pending_selfie', 'pending_checklist'])
+            ->lockForUpdate()
             ->first();
 
         if (! $patrolLog) {
@@ -460,11 +552,12 @@ class GuardPatrolController extends Controller
     private function expireOtherPendingPatrols(Guard $guard, PatrolLog $completedPatrolLog): void
     {
         PatrolLog::where('guard_id', $guard->id)
-            ->whereKeyNot($completedPatrolLog->id)
+            ->where('id', '<', $completedPatrolLog->id)
             ->where('rfid_status', 'valid')
             ->whereIn('status', ['pending_face', 'pending_selfie', 'pending_checklist'])
             ->update([
                 'status' => 'expired',
+                'superseded_at' => now(),
                 'notes' => 'This pending checkpoint scan was replaced by a newer completed patrol scan.',
             ]);
     }
@@ -518,6 +611,7 @@ class GuardPatrolController extends Controller
             ->where('guard_id', $guard->id)
             ->whereNull('incident_report_id')
             ->whereIn('id', $ids)
+            ->lockForUpdate()
             ->get()
             ->sortBy(fn (IncidentEvidence $evidence) => $ids->search($evidence->id))
             ->values();

@@ -26,6 +26,9 @@
         <link href="https://fonts.bunny.net/css?family=poppins:400,500,600,700,800&display=swap" rel="stylesheet" />
 
         <!-- Scripts -->
+        @if (Auth::user()?->role === 'guard' && ! Auth::user()->must_change_password && Auth::user()->guardProfile)
+            <script src="/patrol-sync.js?v=1" data-patrol-owner="{{ Auth::id() }}/{{ Auth::user()->guardProfile->id }}"></script>
+        @endif
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body class="min-h-full overflow-x-hidden font-sans antialiased lg:h-full lg:overflow-hidden">

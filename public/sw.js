@@ -1,7 +1,10 @@
-const CACHE_NAME = 'slsubcpatrol-v25';
+importScripts('/patrol-sync.js?v=1');
+
+const CACHE_NAME = 'slsubcpatrol-v26';
 const OFFLINE_URL = '/offline.html';
 const CORE_ASSETS = [
     OFFLINE_URL,
+    '/patrol-sync.js?v=1',
     '/manifest.webmanifest',
     '/favicon.png',
     '/favicon-32x32.png',
@@ -61,6 +64,20 @@ self.addEventListener('fetch', (event) => {
     if (isCacheableAsset(url)) {
         event.respondWith(cacheFirst(request));
     }
+});
+
+self.addEventListener('sync', (event) => {
+    if (!event.tag.startsWith(self.PatrolSync.tag)) return;
+
+    event.waitUntil((async () => {
+        const owner = event.tag.slice(self.PatrolSync.tag.length);
+        const result = await self.PatrolSync.flush(owner);
+        const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        for (const client of windows) {
+            client.postMessage({ type: 'patrol-sync', owner, result });
+        }
+        if (result.retry) throw new Error('Patrol upload needs a connection.');
+    })());
 });
 
 self.addEventListener('push', (event) => {

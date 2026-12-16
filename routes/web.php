@@ -61,6 +61,9 @@ Route::middleware(['auth', 'active.guard'])->group(function () {
         return view('system.guard.quick-help');
     })->name('guard.quick-help');
     Route::get('/patrol/pending-scan', [GuardPatrolController::class, 'pendingScan'])->name('patrol.pending-scan');
+    Route::get('/patrol/offline/session', [GuardPatrolController::class, 'syncSession'])->name('patrol.offline.session');
+    Route::post('/patrol/offline/prepare', [GuardPatrolController::class, 'prepareSync'])->name('patrol.offline.prepare');
+    Route::post('/patrol/offline/sync', [GuardPatrolController::class, 'sync'])->name('patrol.offline.sync');
     Route::post('/patrol/scan', [GuardPatrolController::class, 'store'])->name('patrol.store');
     Route::post('/patrol/scan/cancel', [GuardPatrolController::class, 'cancel'])->name('patrol.cancel');
     Route::get('/patrol/incident-evidence', [GuardPatrolController::class, 'incidentEvidence'])->name('patrol.incident-evidence.index');

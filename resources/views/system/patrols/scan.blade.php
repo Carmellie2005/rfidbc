@@ -243,6 +243,10 @@
                 })"
                 x-init="boot()"
                 x-on:submit="handleSubmit($event)"
+                x-on:offline.window="online = false"
+                x-on:online.window="resumePatrols()"
+                x-on:focus.window="resumePatrols()"
+                x-on:pageshow.window="resumePatrols()"
                 x-on:beforeunload.window="stopCamera(); if (pollingTimer) clearInterval(pollingTimer)"
             >
                 @csrf
@@ -257,15 +261,38 @@
                     <input type="hidden" name="incident_evidence_ids[]" :value="evidenceId">
                 </template>
 
+                <section x-cloak x-ref="syncStatus" aria-label="Patrol sync" class="scroll-mt-20 rounded-md border border-blue-100 bg-white p-3 shadow-sm sm:p-4">
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold">
+                            <span class="inline-flex items-center gap-2" :class="online ? 'text-emerald-700' : 'text-amber-800'">
+                                <span class="h-2 w-2 rounded-full" :class="online ? 'bg-emerald-500' : 'bg-amber-500'"></span>
+                                <span x-text="online ? 'Online' : 'Offline'"></span>
+                            </span>
+                            <span class="text-slate-600" x-text="queuedIds.length + ' pending sync'"></span>
+                        </div>
+                        <button type="button" class="shrink-0 rounded-md border border-blue-200 px-3 py-2 text-xs font-bold text-blue-800 disabled:opacity-50"
+                            :disabled="syncBusy || !online || !queuedIds.length" @click="syncPatrols(true)" x-text="syncBusy ? 'Syncing…' : 'Sync Now'"></button>
+                    </div>
+                    <div class="mt-1 space-y-1 text-xs leading-5 text-slate-600" role="status">
+                        <p x-show="syncMessage" class="font-semibold" x-text="syncMessage"></p>
+                        <p x-show="!offlineAvailable">Offline saving is unavailable in this browser. Stay connected to submit.</p>
+                        <p x-show="offlineAvailable && pendingScan" x-text="receipt ? 'Ready for offline use. Submit before leaving this page.' : 'Stay connected while this scan is prepared.'"></p>
+                        <p x-show="!online && !pendingScan">Reconnect to receive a new RFID scan.</p>
+                        <p x-show="queuedIds.length">Keep this device’s site data until sync finishes. Reopen the app online if needed.</p>
+                        <p x-show="saveError" class="font-semibold text-red-700" x-text="saveError"></p>
+                    </div>
+                </section>
+
                 <section class="rounded-md border border-amber-100 bg-white p-3 shadow-sm sm:p-4">
                     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div class="min-w-0">
                             <p class="text-[0.68rem] font-semibold uppercase tracking-wide text-amber-700">Incident Evidence Storage</p>
                             <h3 class="mt-0.5 text-base font-semibold text-blue-950">Capture evidence at the actual incident location</h3>
-                            <p class="mt-1 text-sm leading-5 text-slate-500">The photo is saved with its capture time and GPS, then can be attached later without scanning the RFID again.</p>
+                            <p x-show="online" class="mt-1 text-sm leading-5 text-slate-500">The photo is saved with its capture time and GPS, then can be attached later without scanning the RFID again.</p>
+                            <p x-show="!online" x-cloak class="mt-1 text-sm text-amber-800">Evidence storage requires a connection. You can still take photos inside the incident report.</p>
                         </div>
                         <div class="shrink-0">
-                            <button type="button" class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-amber-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto" @click="$refs.incidentEvidenceCapture?.click()" :disabled="incidentEvidenceBusy || submittingPatrol">
+                            <button type="button" class="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-amber-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto" @click="$refs.incidentEvidenceCapture?.click()" :disabled="!online || incidentEvidenceBusy || submittingPatrol">
                                 <svg x-show="! incidentEvidenceBusy" class="h-4 w-4" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                                     <path d="M4 8h3l1.5-2h7L17 8h3v11H4V8Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
                                     <path d="M12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" stroke="currentColor" stroke-width="2" />
@@ -344,7 +371,7 @@
                                 <p class="mt-1.5 max-w-md text-sm leading-5 text-slate-500" x-text="scanMessage"></p>
                                 <div class="mt-4 inline-flex items-center gap-2 rounded-md bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800 ring-1 ring-blue-100">
                                     <span class="h-2 w-2 animate-pulse rounded-full bg-blue-700"></span>
-                                    Listening for ESP32 scan
+                                    <span x-text="online ? 'Listening for ESP32 scan' : 'Waiting for connection'"></span>
                                 </div>
                             </div>
 
@@ -385,7 +412,7 @@
                                             </svg>
                                             <span x-text="cameraOpening ? 'Opening...' : 'Take Photo'"></span>
                                         </button>
-                                        <button type="button" class="inline-flex h-12 w-full items-center justify-center rounded-md border border-red-200 bg-white px-5 text-base font-semibold text-red-700 shadow-sm transition hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60" @click="openCancelScanModal()" :disabled="submittingPatrol || cancellingScan">
+                                        <button type="button" class="inline-flex h-12 w-full items-center justify-center rounded-md border border-red-200 bg-white px-5 text-base font-semibold text-red-700 shadow-sm transition hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60" @click="openCancelScanModal()" :disabled="!online || submittingPatrol || cancellingScan">
                                             Cancel Scan
                                         </button>
                                     </div>
@@ -452,7 +479,7 @@
                                         <button type="button" class="inline-flex h-11 items-center justify-center rounded-md border border-blue-200 bg-white px-4 text-sm font-semibold text-blue-700 shadow-sm transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60" @click="clearAreaSelfie()" :disabled="submittingPatrol">
                                             Retake Photo
                                         </button>
-                                        <button type="button" class="inline-flex h-11 items-center justify-center rounded-md border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 shadow-sm transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60" @click="openCancelScanModal()" :disabled="submittingPatrol || cancellingScan">
+                                        <button type="button" class="inline-flex h-11 items-center justify-center rounded-md border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 shadow-sm transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60" @click="openCancelScanModal()" :disabled="!online || submittingPatrol || cancellingScan">
                                             Cancel Scan
                                         </button>
                                         <button type="button" class="inline-flex h-11 items-center justify-center rounded-md bg-blue-700 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:bg-blue-300" @click="continueToChecklist()" :disabled="submittingPatrol">
@@ -608,7 +635,8 @@
 
                         <div class="flex flex-col gap-3 border-t border-blue-100 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                             <p class="text-sm text-slate-500">
-                                Submitting will complete the ESP32 RFID scan, stamped area selfie, checklist, and incident report if provided.
+                                <span x-text="online ? 'Your selfie, checklist and any incident report will sync together.' : 'Save on this device now. The supervisor will receive the patrol after sync.'"></span>
+                                <span x-show="saveError" role="alert" class="block text-xs font-semibold text-red-700" x-text="saveError"></span>
                             </p>
                             <div class="flex flex-col gap-2 sm:flex-row">
                                 <button type="button" class="inline-flex h-11 items-center justify-center rounded-md border border-blue-200 bg-white px-5 text-sm font-semibold text-blue-700 shadow-sm transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60" @click="checklistModalOpen = false" :disabled="submittingPatrol">
@@ -619,7 +647,7 @@
                                         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                                         <path class="opacity-75" d="M4 12a8 8 0 0 1 8-8" stroke="currentColor" stroke-width="4" stroke-linecap="round"></path>
                                     </svg>
-                                    <span x-text="imageCompressionBusy ? 'Preparing Photos...' : (submittingPatrol ? 'Submitting...' : 'Submit Patrol Record')"></span>
+                                    <span x-text="imageCompressionBusy ? 'Preparing Photos...' : (submittingPatrol ? 'Submitting...' : (online ? 'Submit Patrol Record' : 'Save Offline'))"></span>
                                 </button>
                             </div>
                         </div>
@@ -634,7 +662,7 @@
                             <div class="min-w-0">
                                 <p class="text-xs font-semibold uppercase tracking-wide text-amber-700">Incident Report</p>
                                 <h3 class="break-words text-lg font-semibold text-blue-950">Report Observed Incident</h3>
-                                <p class="mt-1 break-words text-sm text-slate-500">This submits together with the completed checklist.</p>
+                                <p class="mt-1 break-words text-sm text-slate-500" x-text="online ? 'This submits together with the completed checklist.' : 'Reports sync when online. For urgent help, call or radio campus security.'"></p>
                             </div>
                             <button type="button" class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-blue-100 bg-white text-slate-700 hover:bg-blue-50" @click="closeIncidentModal()" aria-label="Back to checklist">
                                 <svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -669,7 +697,7 @@
 
                             <div>
                                 <label for="incident_description" class="sr-only">Description</label>
-                                <textarea form="patrol-record-form" x-ref="incidentDescription" id="incident_description" name="incident_description" rows="4" placeholder="Description" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-blue-500 focus:ring-blue-500" :required="incident && incidentModalOpen" @input="incidentFormError = ''">{{ old('incident_description') }}</textarea>
+                                <textarea form="patrol-record-form" x-ref="incidentDescription" id="incident_description" name="incident_description" rows="4" maxlength="3000" placeholder="Description" class="mt-1 block w-full rounded-md border-slate-300 shadow-sm focus:border-blue-500 focus:ring-blue-500" :required="incident && incidentModalOpen" @input="incidentFormError = ''">{{ old('incident_description') }}</textarea>
                                 <x-input-error :messages="$errors->get('incident_description')" class="mt-2" />
                             </div>
 
@@ -740,6 +768,7 @@
                             </div>
                         </div>
 
+                        <p x-show="saveError" role="alert" class="px-4 text-xs font-semibold text-red-700" x-text="saveError"></p>
                         <div class="flex shrink-0 flex-col gap-2 border-t border-blue-100 px-4 py-4 sm:flex-row sm:justify-end sm:px-5">
                             <button type="button" class="inline-flex h-11 items-center justify-center rounded-md border border-blue-200 bg-white px-5 text-sm font-semibold text-blue-700 shadow-sm transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60" @click="closeIncidentModal()" :disabled="submittingPatrol">
                                 Back to Checklist
@@ -749,7 +778,7 @@
                                     <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                                     <path class="opacity-75" d="M4 12a8 8 0 0 1 8-8" stroke="currentColor" stroke-width="4" stroke-linecap="round"></path>
                                 </svg>
-                                <span x-text="imageCompressionBusy ? 'Preparing Photos...' : (submittingPatrol ? 'Submitting...' : 'Submit Patrol Record')"></span>
+                                <span x-text="imageCompressionBusy ? 'Preparing Photos...' : (submittingPatrol ? 'Submitting...' : (online ? 'Submit Patrol Record' : 'Save Offline'))"></span>
                             </button>
                         </div>
                     </section>

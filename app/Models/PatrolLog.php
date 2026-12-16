@@ -30,11 +30,17 @@ class PatrolLog extends Model
         'area_selfie_longitude',
         'area_selfie_accuracy',
         'scanned_at',
+        'device_saved_at',
+        'synced_at',
+        'sync_digest',
         'notes',
     ];
 
     protected $casts = [
         'scanned_at' => 'datetime',
+        'device_saved_at' => 'datetime',
+        'synced_at' => 'datetime',
+        'superseded_at' => 'datetime',
         'area_selfie_captured_at' => 'datetime',
         'area_selfie_latitude' => 'decimal:7',
         'area_selfie_longitude' => 'decimal:7',

@@ -71,6 +71,7 @@ class RfidScanController extends Controller
                 ->whereIn('status', ['pending_face', 'pending_selfie', 'pending_checklist'])
                 ->update([
                     'status' => 'expired',
+                    'superseded_at' => now(),
                     'notes' => 'This pending checkpoint scan was replaced by a newer RFID checkpoint scan.',
                 ]);
         }
