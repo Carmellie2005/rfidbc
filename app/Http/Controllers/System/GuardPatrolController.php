@@ -280,6 +280,11 @@ class GuardPatrolController extends Controller
             'incident_image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:12288'],
             'incident_camera_images' => ['nullable', 'array', 'max:3'],
             'incident_camera_images.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:12288'],
+            'incident_photo_captures' => ['sometimes', 'array', 'max:3'],
+            'incident_photo_captures.*' => ['required', 'array:captured_at,latitude,longitude'],
+            'incident_photo_captures.*.captured_at' => ['required', 'date'],
+            'incident_photo_captures.*.latitude' => ['required', 'numeric', 'between:-90,90'],
+            'incident_photo_captures.*.longitude' => ['required', 'numeric', 'between:-180,180'],
             'incident_evidence_ids' => ['nullable', 'array', 'max:3'],
             'incident_evidence_ids.*' => ['integer'],
         ], [
@@ -405,6 +410,11 @@ class GuardPatrolController extends Controller
 
         $checkpoint = $patrolLog->checkpoint;
         $incidentImageFiles = $this->incidentImageFiles($request);
+        if (isset($data['incident_photo_captures'])
+            && array_keys($data['incident_photo_captures']) !== array_keys($incidentImageFiles)) {
+            throw ValidationException::withMessages(['incident_camera_images' => 'Retake the incident photos to pair each one with its capture location.']);
+        }
+
         $incidentEvidenceIds = collect($data['incident_evidence_ids'] ?? [])
             ->map(fn ($id) => (int) $id)
             ->filter(fn (int $id) => $id > 0)
@@ -467,7 +477,7 @@ class GuardPatrolController extends Controller
                 'status' => 'submitted',
             ]);
 
-            $imagePaths = $this->storeIncidentImages($incidentReport, $incidentImageFiles);
+            $imagePaths = $this->storeIncidentImages($incidentReport, $incidentImageFiles, $data['incident_photo_captures'] ?? []);
             $evidenceImagePaths = $this->attachStoredIncidentEvidence($incidentReport, $incidentEvidence, count($imagePaths));
             $imagePaths = [...$imagePaths, ...$evidenceImagePaths];
 
@@ -756,7 +766,7 @@ class GuardPatrolController extends Controller
         return count($this->uploadedFilesWithSource($files, 'upload'));
     }
 
-    private function storeIncidentImages(IncidentReport $incidentReport, array $incidentImageFiles): array
+    private function storeIncidentImages(IncidentReport $incidentReport, array $incidentImageFiles, array $captures): array
     {
         $paths = [];
 
@@ -774,6 +784,11 @@ class GuardPatrolController extends Controller
                 'image_data' => base64_encode($image['contents']),
                 'source' => $item['source'],
                 'sort_order' => $index + 1,
+                'latitude' => $captures[$index]['latitude'] ?? null,
+                'longitude' => $captures[$index]['longitude'] ?? null,
+                'captured_at' => isset($captures[$index])
+                    ? Carbon::parse($captures[$index]['captured_at'])->timezone(config('app.timezone'))
+                    : null,
             ]);
         }
 

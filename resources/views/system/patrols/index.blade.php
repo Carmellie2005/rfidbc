@@ -411,7 +411,7 @@
                                 <dd class="mt-1 text-slate-700 dark:text-slate-100">
                                     @if ($detailAreaSelfieUrl)
                                         Captured {{ $detailSelfieTime?->format('M d, Y h:i A') ?? 'with patrol record' }}
-                                        @if ($log->area_selfie_latitude && $log->area_selfie_longitude)
+                                        @if ($log->area_selfie_latitude !== null && $log->area_selfie_longitude !== null)
                                             <span class="block font-mono text-xs text-slate-500 dark:text-slate-400">{{ number_format((float) $log->area_selfie_latitude, 6) }}, {{ number_format((float) $log->area_selfie_longitude, 6) }}</span>
                                         @endif
                                     @else
@@ -481,6 +481,12 @@
                                             <img :src="selectedPatrolId === @js((string) $log->id) ? @js($detailAreaSelfieUrl) : ''" alt="Area selfie proof photo" class="h-full w-full object-cover transition group-hover:scale-105" loading="lazy">
                                             <span class="absolute bottom-2 left-2 max-w-[calc(100%-1rem)] truncate rounded-md bg-slate-950/75 px-2 py-1 text-xs font-semibold text-white">Area selfie</span>
                                         </button>
+                                        <div class="mt-1">
+                                            @if ($detailSelfieTime)
+                                                <p class="text-xs text-slate-600 dark:text-slate-300">{{ $detailSelfieTime->format('M d, Y h:i A') }}</p>
+                                            @endif
+                                            <x-photo-location :latitude="$log->area_selfie_latitude" :longitude="$log->area_selfie_longitude" />
+                                        </div>
                                     @endif
 
                                     @if ($detailProofPhotos->isNotEmpty())

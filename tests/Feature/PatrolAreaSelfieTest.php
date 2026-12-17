@@ -495,6 +495,10 @@ class PatrolAreaSelfieTest extends TestCase
         $packet = $this->signedPatrol($user, $log, [
             'has_incident' => '1', 'incident_category' => 'Safety Hazard',
             'incident_priority' => 'high', 'incident_description' => 'Loose railing.',
+            'incident_photo_captures' => [
+                ['latitude' => 0, 'longitude' => 124.1, 'captured_at' => now()->toIso8601String()],
+                ['latitude' => 10.5, 'longitude' => 0, 'captured_at' => now()->toIso8601String()],
+            ],
         ], $photos);
         $second = $this->signedPatrol($user, $log);
 
@@ -505,6 +509,8 @@ class PatrolAreaSelfieTest extends TestCase
         Mail::assertSent(IncidentReportSubmittedMail::class, 1);
         $this->postJson(route('patrol.offline.sync'), $second)->assertConflict();
         $this->assertSame(2, $log->fresh()->incidentReport->images()->count());
+        $this->assertDatabaseHas('incident_report_images', ['original_name' => 'a.jpg', 'latitude' => 0, 'longitude' => 124.1]);
+        $this->assertDatabaseHas('incident_report_images', ['original_name' => 'b.jpg', 'latitude' => 10.5, 'longitude' => 0]);
         $this->assertDatabaseCount('incident_reports', 1);
     }
 

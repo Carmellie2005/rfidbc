@@ -94,6 +94,11 @@ class IncidentEvidenceTest extends TestCase
                     UploadedFile::fake()->image('checkpoint-context.jpg', 320, 240),
                 ],
                 'incident_evidence_ids' => [$evidence->id],
+                'incident_photo_captures' => [[
+                    'captured_at' => '2026-11-05T01:45:00Z',
+                    'latitude' => '10.6789012',
+                    'longitude' => '124.6543210',
+                ]],
             ]);
 
         $response
@@ -110,6 +115,16 @@ class IncidentEvidenceTest extends TestCase
         $this->assertSame($incident->id, $evidence->fresh()->incident_report_id);
         $this->assertSame(10.1234567, (float) $reportImage->incidentEvidence->latitude);
         Storage::disk('public')->assertExists($reportImage->image_path);
+
+        $supervisor = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($supervisor)->get(route('incidents.index'))
+            ->assertOk()
+            ->assertSee('query=10.6789012,124.6543210', false)
+            ->assertSee('query=10.1234567,124.1234567', false)
+            ->assertDontSee('query=10.3456789,124.1234567', false);
+
+        $this->get(route('patrol-logs.index'))
+            ->assertOk()->assertSee('query=10.3456789,124.1234567', false);
     }
 
     public function test_guard_can_delete_unattached_incident_evidence(): void

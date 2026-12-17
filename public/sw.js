@@ -1,10 +1,10 @@
-importScripts('/patrol-sync.js?v=1');
+importScripts('/patrol-sync.js?v=2');
 
-const CACHE_NAME = 'slsubcpatrol-v26';
+const CACHE_NAME = 'slsubcpatrol-v27';
 const OFFLINE_URL = '/offline.html';
 const CORE_ASSETS = [
     OFFLINE_URL,
-    '/patrol-sync.js?v=1',
+    '/patrol-sync.js?v=2',
     '/manifest.webmanifest',
     '/favicon.png',
     '/favicon-32x32.png',

@@ -191,13 +191,18 @@
                                                     <img src="{{ route('incidents.images.show', [$incident, $incidentImage]) }}" alt="Incident image {{ $loop->iteration }}" class="h-full w-full object-cover transition group-hover:scale-[1.02]">
                                                     <span class="absolute bottom-2 left-2 rounded-md bg-slate-950/75 px-2 py-1 text-xs font-semibold text-white">View photo</span>
                                                 </button>
-                                                @if ($incidentImage->incidentEvidence)
-                                                    <figcaption class="border-t border-blue-100 bg-white px-2 py-2 text-[0.68rem] leading-4 text-slate-600">
-                                                        <span class="block font-semibold text-slate-700">Captured at incident location</span>
-                                                        <span class="block">{{ $incidentImage->incidentEvidence->captured_at?->timezone(config('app.timezone'))->format('M d, Y h:i A') ?? 'Time not recorded' }}</span>
-                                                        <span class="block">GPS: {{ number_format((float) $incidentImage->incidentEvidence->latitude, 6) }}, {{ number_format((float) $incidentImage->incidentEvidence->longitude, 6) }}</span>
-                                                    </figcaption>
-                                                @endif
+                                                @php
+                                                    $capture = $incidentImage->incidentEvidence ?? $incidentImage;
+                                                @endphp
+                                                <figcaption class="border-t border-blue-100 bg-white px-2 py-2 text-xs leading-5 text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                                                    @if ($capture->captured_at)
+                                                        <span class="block">{{ $capture->captured_at->timezone(config('app.timezone'))->format('M d, Y h:i A') }}</span>
+                                                    @endif
+                                                    @if ($capture->latitude !== null && $capture->longitude !== null)
+                                                        <span class="block">GPS: {{ number_format((float) $capture->latitude, 6) }}, {{ number_format((float) $capture->longitude, 6) }}</span>
+                                                    @endif
+                                                    <x-photo-location :latitude="$capture->latitude" :longitude="$capture->longitude" />
+                                                </figcaption>
                                             </figure>
                                         @endforeach
                                     </div>

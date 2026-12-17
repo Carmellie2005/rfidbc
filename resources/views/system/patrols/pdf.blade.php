@@ -259,7 +259,7 @@
         $locationCheckpoint = $checkpointCode !== 'Not recorded'
             ? $checkpointLocation.' - '.$checkpointCode
             : $checkpointLocation;
-        $coordinates = ($patrolLog->area_selfie_latitude && $patrolLog->area_selfie_longitude)
+        $coordinates = ($patrolLog->area_selfie_latitude !== null && $patrolLog->area_selfie_longitude !== null)
             ? number_format((float) $patrolLog->area_selfie_latitude, 6).', '.number_format((float) $patrolLog->area_selfie_longitude, 6)
             : 'Not recorded';
         $accuracy = $patrolLog->area_selfie_accuracy
@@ -470,6 +470,9 @@
                         <td>
                             <span class="label">Location Coordinates:</span>
                             <span class="value">{{ $coordinates }} | Accuracy: {{ $accuracy }}</span>
+                            @if ($patrolLog->area_selfie_latitude !== null && $patrolLog->area_selfie_longitude !== null)
+                                <x-photo-location :latitude="$patrolLog->area_selfie_latitude" :longitude="$patrolLog->area_selfie_longitude" />
+                            @endif
                         </td>
                     </tr>
                     <tr>

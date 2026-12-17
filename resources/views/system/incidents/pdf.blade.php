@@ -373,9 +373,15 @@
             @foreach ($imagePair->values() as $imageDataUri)
                 <img
                     class="documentation-photo documentation-photo-slot-{{ $loop->iteration }}"
-                    src="{{ $imageDataUri }}"
+                    src="{{ is_array($imageDataUri) ? $imageDataUri['src'] : $imageDataUri }}"
                     alt="Incident documentation image {{ (($loop->parent->iteration - 1) * 2) + $loop->iteration }}"
                 >
+                <div style="position:absolute; left:127.5pt; top:{{ $loop->first ? 414 : 688 }}pt; width:340pt; font-size:9pt; text-align:center; z-index:2;">
+                    @if (is_array($imageDataUri) && $imageDataUri['captured_at'])
+                        {{ $imageDataUri['captured_at']->timezone(config('app.timezone'))->format('M d, Y h:i A') }} &nbsp;
+                    @endif
+                    <x-photo-location :latitude="$imageDataUri['latitude'] ?? null" :longitude="$imageDataUri['longitude'] ?? null" />
+                </div>
             @endforeach
         </section>
     @empty

@@ -90,7 +90,12 @@ self.PatrolSync = (() => {
 
         for (const [name, value] of values) {
             const item = name.match(/^checklist_statuses\[(\w+)\]$/);
-            if (item) {
+            const capture = name.match(/^incident_photo_captures\[([0-2])\]\[(captured_at|latitude|longitude)\]$/);
+            if (capture) {
+                fields.incident_photo_captures ??= {};
+                const entry = fields.incident_photo_captures[capture[1]] ??= {};
+                entry[capture[2]] = value;
+            } else if (item) {
                 fields.checklist_statuses[item[1]] = value;
             } else if (name === 'incident_camera_images[]' && value.size) {
                 const bytes = await value.arrayBuffer();

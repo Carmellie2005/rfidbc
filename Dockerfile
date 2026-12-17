@@ -34,6 +34,7 @@ RUN apt-get update \
     && docker-php-ext-install \
         bcmath \
         curl \
+        exif \
         gd \
         intl \
         mbstring \

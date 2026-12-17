@@ -807,6 +807,7 @@ Alpine.data('patrolScan', (config = {}) => ({
     incidentImageError: '',
     incidentFormError: '',
     incidentImagePreviews: [],
+    incidentPhotoCaptures: [],
     incidentEvidence: [],
     incidentEvidenceLoading: false,
     incidentEvidenceBusy: false,
@@ -1538,6 +1539,7 @@ Alpine.data('patrolScan', (config = {}) => ({
         this.incidentFormError = '';
         this.incidentImageError = '';
         this.incidentImageCount = 0;
+        this.incidentPhotoCaptures = [];
         this.selectedIncidentEvidenceIds = [];
         this.clearIncidentImagePreviews();
 
@@ -1638,13 +1640,20 @@ Alpine.data('patrolScan', (config = {}) => ({
         this.imageCompressionMessage = 'Getting GPS and stamping the incident photo...';
 
         let preparedFile;
+        let capture;
 
         try {
             const position = await this.getAreaSelfiePosition({
                 maximumAge: 0,
                 timeout: 12000,
             });
-            preparedFile = await stampedIncidentImageFile(file, new Date(), position.coords, {
+            const capturedAt = new Date();
+            capture = {
+                captured_at: capturedAt.toISOString(),
+                latitude: position.coords.latitude.toFixed(7),
+                longitude: position.coords.longitude.toFixed(7),
+            };
+            preparedFile = await stampedIncidentImageFile(file, capturedAt, position.coords, {
                 maxSize: 1280,
                 quality: 0.8,
             });
@@ -1680,6 +1689,7 @@ Alpine.data('patrolScan', (config = {}) => ({
             return false;
         }
 
+        this.incidentPhotoCaptures = [...this.incidentPhotoCaptures.slice(0, currentCameraFiles.length), capture];
         input.value = '';
         this.incidentImageError = '';
 

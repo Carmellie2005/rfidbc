@@ -10,6 +10,7 @@ use App\Models\SystemNotification;
 use App\Services\IncidentAlertRouter;
 use App\Support\AuditLogger;
 use App\Support\ImageCompressor;
+use App\Support\PhotoLocation;
 use App\Support\IncidentDashboard;
 use App\Support\IncidentPriority;
 use App\Support\MonthlyRecordExport;
@@ -34,7 +35,7 @@ class IncidentReportController extends Controller
 {
     public function index(Request $request): View
     {
-        $incidents = IncidentReport::with(['securityGuard', 'checkpoint', 'patrolLog', 'images'])
+        $incidents = IncidentReport::with(['securityGuard', 'checkpoint', 'patrolLog', 'images.incidentEvidence'])
             ->when($request->filled('report'), fn ($query) => $query->whereKey($request->integer('report')))
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->status))
             ->when($request->filled('priority'), fn ($query) => $query->whereIn('priority', match ($request->priority) {
@@ -282,7 +283,7 @@ class IncidentReportController extends Controller
 
             foreach (range(0, 2) as $photoIndex) {
                 $image = $incident->images->values()->get($photoIndex);
-                $evidence = $image?->incidentEvidence;
+                $evidence = $image?->incidentEvidence ?? $image;
 
                 $row = [
                     ...$row,
@@ -291,7 +292,7 @@ class IncidentReportController extends Controller
                     $evidence?->captured_at?->timezone($timezone)->format('Y-m-d H:i:s'),
                     $evidence?->latitude,
                     $evidence?->longitude,
-                    $evidence?->accuracy,
+                    $image?->incidentEvidence?->accuracy,
                 ];
             }
 
@@ -468,7 +469,7 @@ class IncidentReportController extends Controller
     {
         $this->ensureCanDownloadIncident($request, $incidentReport);
 
-        $incidentReport->load(['securityGuard', 'checkpoint', 'patrolLog', 'images']);
+        $incidentReport->load(['securityGuard', 'checkpoint', 'patrolLog', 'images.incidentEvidence']);
         File::ensureDirectoryExists(storage_path('fonts'));
 
         $pdf = Pdf::loadView('system.incidents.pdf', [
@@ -579,6 +580,7 @@ class IncidentReportController extends Controller
                 'image_data' => base64_encode($image['contents']),
                 'source' => $item['source'],
                 'sort_order' => $existingCount + $index + 1,
+                ...PhotoLocation::fromUpload($file),
             ]);
         }
     }
@@ -636,8 +638,17 @@ class IncidentReportController extends Controller
 
         if ($incidentReport->images->isNotEmpty()) {
             return $incidentReport->images
-                ->map(fn (IncidentReportImage $image) => $this->imageDataUriFromImage($image))
-                ->filter()
+                ->map(function (IncidentReportImage $image) {
+                    $capture = $image->incidentEvidence ?? $image;
+
+                    return [
+                        'src' => $this->imageDataUriFromImage($image),
+                        'latitude' => $capture->latitude,
+                        'longitude' => $capture->longitude,
+                        'captured_at' => $capture->captured_at,
+                    ];
+                })
+                ->filter(fn (array $photo) => filled($photo['src']))
                 ->values()
                 ->all();
         }

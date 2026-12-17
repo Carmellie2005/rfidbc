@@ -165,6 +165,13 @@
                 <input type="hidden" name="patrol_log_id" :value="patrolLogId">
                 <input type="hidden" name="area_selfie_capture" :value="areaSelfieCapture">
                 <input type="hidden" name="area_selfie_captured_at" :value="areaSelfieCapturedAt">
+                <template x-for="(capture, index) in incidentPhotoCaptures" :key="index">
+                    <div hidden>
+                        <input type="hidden" :name="'incident_photo_captures[' + index + '][captured_at]'" :value="capture.captured_at">
+                        <input type="hidden" :name="'incident_photo_captures[' + index + '][latitude]'" :value="capture.latitude">
+                        <input type="hidden" :name="'incident_photo_captures[' + index + '][longitude]'" :value="capture.longitude">
+                    </div>
+                </template>
                 <input type="hidden" name="area_selfie_latitude" :value="areaSelfieLatitude">
                 <input type="hidden" name="area_selfie_longitude" :value="areaSelfieLongitude">
                 <input type="hidden" name="area_selfie_accuracy" :value="areaSelfieAccuracy">

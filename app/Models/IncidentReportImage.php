@@ -19,6 +19,15 @@ class IncidentReportImage extends Model
         'image_data',
         'source',
         'sort_order',
+        'latitude',
+        'longitude',
+        'captured_at',
+    ];
+
+    protected $casts = [
+        'captured_at' => 'datetime',
+        'latitude' => 'decimal:7',
+        'longitude' => 'decimal:7',
     ];
 
     public function incidentReport(): BelongsTo
